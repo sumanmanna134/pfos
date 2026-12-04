@@ -1,0 +1,3 @@
+# frontend/
+
+Web frontend application.

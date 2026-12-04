@@ -1,0 +1,10 @@
+title = "PFOS gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow-list only explicit test-fixture paths"
+paths = [
+    '''^tests/fixtures/.*''',
+]

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="
+         http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.pfos</groupId>
+        <artifactId>pfos-parent</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pfos-parent/pom.xml</relativePath>
+    </parent>
+
+    <artifactId>canary</artifactId>
+    <packaging>jar</packaging>
+
+    <name>PFOS Build Canary</name>
+    <description>Proof-of-build canary module for parent POM, Enforcer, and ArchUnit general rules</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>
