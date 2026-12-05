@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: common-demo-service
+  mvc:
+    problemdetails:
+      enabled: false
+  structured:
+    logging:
+      format:
+        console: ecs
+
+management:
+  server:
+    port: 0
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+
+pfos:
+  security:
+    public-paths:
+      - /v3/api-docs/**
+      - /swagger-ui/**

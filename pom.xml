@@ -19,6 +19,7 @@
     <modules>
         <module>build/pfos-parent</module>
         <module>build/canary</module>
+        <module>shared/finance-common</module>
     </modules>
 
 </project>

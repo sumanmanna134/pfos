@@ -1,0 +1,15 @@
+-- Template: copy into each service's Flyway migrations (e.g. V1__create_idempotency_record.sql)
+CREATE TABLE IF NOT EXISTS idempotency_record (
+    owner_id        VARCHAR(64)  NOT NULL,
+    idem_key        VARCHAR(64)  NOT NULL,
+    fingerprint     CHAR(64)     NOT NULL,
+    response_status SMALLINT     NOT NULL,
+    response_body   JSONB        NOT NULL,
+    location        TEXT,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    expires_at      TIMESTAMPTZ  NOT NULL,
+    PRIMARY KEY (owner_id, idem_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_idempotency_record_expires_at
+    ON idempotency_record (expires_at);

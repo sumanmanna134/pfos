@@ -23,7 +23,7 @@ work/**/code-draft/
 
 # Logs
 *.log
-
+docs/
 # Temporary files
 .tmp/
 .temp/

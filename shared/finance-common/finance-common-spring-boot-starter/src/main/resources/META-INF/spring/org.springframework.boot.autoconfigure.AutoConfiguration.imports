@@ -1,0 +1,6 @@
+com.pfos.common.autoconfigure.PfosCommonPropertiesAutoConfiguration
+com.pfos.common.autoconfigure.PfosJacksonAutoConfiguration
+com.pfos.common.autoconfigure.PfosWebAutoConfiguration
+com.pfos.common.autoconfigure.PfosLoggingAutoConfiguration
+com.pfos.common.autoconfigure.PfosSecurityAutoConfiguration
+com.pfos.common.autoconfigure.PfosIdempotencyAutoConfiguration
