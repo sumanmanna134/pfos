@@ -170,7 +170,7 @@ jobs:
           PY
 
   docker-publish:
-    name: Build, Scan & Push Image (${{ matrix.name }})
+    name: Build, Scan & Push Image
     needs: [discover-images]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main') && needs.discover-images.outputs.has_images == 'true'
     runs-on: ubuntu-latest
