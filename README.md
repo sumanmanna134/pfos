@@ -1,5 +1,7 @@
 # Personal Finance OS (PFOS)
 
+[![Coverity Scan Build Status](https://scan.coverity.com/projects/33431/badge.svg)](https://scan.coverity.com/projects/sumanmanna134-pfos)
+
 Monorepo for Personal Finance OS.
 
 ## Build & Verification
