@@ -1,0 +1,226 @@
+name: CI, Security & Release
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+  push:
+    branches: [dev, qa, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-verify:
+    name: Build, Enforcer & ArchUnit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
+      - name: Enforce release deps on main
+        if: github.ref_name == 'main'
+        run: ./mvnw -B -Prelease-check validate
+
+      - name: Verify build and tests
+        run: ./mvnw -B verify
+
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  vulnerability-scan:
+    name: Repo Vulnerability & Misconfig Scan (Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan filesystem (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Generate Trivy SARIF
+        if: always()
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          format: sarif
+          output: trivy-results.sarif
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true # avoids failing private free repos without GHAS
+        with:
+          sarif_file: trivy-results.sarif
+
+  code-scanning:
+    name: CodeQL SAST (Java)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      - name: Compile Java sources for CodeQL
+        run: ./mvnw -B -DskipTests compile
+
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:java-kotlin
+
+  discover-images:
+    name: Discover Dockerfiles & Resolve Version Channel
+    needs: [build-verify, secret-scan, vulnerability-scan, code-scanning]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    outputs:
+      has_images: ${{ steps.find.outputs.has_images }}
+      matrix: ${{ steps.find.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: find
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, xml.etree.ElementTree as ET
+
+          branch = os.environ["GITHUB_REF_NAME"]
+          sha7 = os.environ["GITHUB_SHA"][:7]
+          run_num = os.environ["GITHUB_RUN_NUMBER"]
+
+          def read_pom_version(pom_path: pathlib.Path) -> str:
+              if not pom_path.exists():
+                  return "0.0.0"
+              ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+              root = ET.parse(pom_path).getroot()
+              ver = root.findtext("m:version", default="", namespaces=ns) or root.findtext("m:parent/m:version", default="", namespaces=ns)
+              return ver.replace("-SNAPSHOT", "").strip() or "0.0.0"
+
+          root_ver = read_pom_version(pathlib.Path("pom.xml"))
+          entries = []
+          for base in ("services", "workers", "frontend"):
+              base_path = pathlib.Path(base)
+              if not base_path.exists():
+                  continue
+              for df in sorted(base_path.glob("*/Dockerfile")):
+                  ctx = df.parent
+                  svc_ver = read_pom_version(ctx / "pom.xml") if (ctx / "pom.xml").exists() else root_ver
+                  if branch == "dev":
+                      channel, version = "dev", f"{svc_ver}-dev.{run_num}.{sha7}"
+                  elif branch == "qa":
+                      channel, version = "qa", f"{svc_ver}-qa.{run_num}.{sha7}"
+                  elif branch == "main":
+                      channel, version = "stable", f"{svc_ver}-stable"
+                  else:
+                      raise SystemExit(f"Skipping Docker image creation on branch: {branch}")
+                  entries.append({
+                      "dockerfile": df.as_posix(),
+                      "context": ctx.as_posix(),
+                      "name": ctx.name,
+                      "channel": channel,
+                      "version": version,
+                      "sha7": sha7,
+                  })
+
+          out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write(f"has_images={'true' if entries else 'false'}\n")
+              fh.write(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}\n")
+          PY
+
+  docker-publish:
+    name: Build, Scan & Push Image (${{ matrix.name }})
+    needs: [discover-images]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main') && needs.discover-images.outputs.has_images == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover-images.outputs.matrix) }}
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/pfos-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build local image for Trivy scan
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          load: true
+          push: false
+          tags: ${{ env.IMAGE_NAME }}:${{ matrix.version }}
+
+      - name: Scan built Docker image (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:${{ matrix.version }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push versioned & channel tags
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ matrix.channel }}
+            ${{ env.IMAGE_NAME }}:${{ matrix.version }}
+            ${{ env.IMAGE_NAME }}:${{ matrix.channel }}-${{ matrix.sha7 }}
