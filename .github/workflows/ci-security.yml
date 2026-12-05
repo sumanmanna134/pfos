@@ -109,23 +109,53 @@ jobs:
         with:
           category: /language:java-kotlin
 
-  discover-images:
-    name: Discover Dockerfiles & Resolve Version Channel
+  docker-publish:
+    name: Build, Scan & Push Image
     needs: [build-verify, secret-scan, vulnerability-scan, code-scanning]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    outputs:
-      has_images: ${{ steps.find.outputs.has_images }}
-      matrix: ${{ steps.find.outputs.matrix }}
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
 
       - id: find
         run: |
+          FILES=$(find services workers frontend -maxdepth 2 -name Dockerfile 2>/dev/null | sort || true)
+          echo "has_images=$([ -n "$FILES" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: No Dockerfiles yet
+        if: steps.find.outputs.has_images != 'true'
+        run: echo "No Dockerfiles found under services/, workers/, or frontend/ — skipping image build."
+
+      - name: Set up Docker Buildx
+        if: steps.find.outputs.has_images == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: steps.find.outputs.has_images == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Trivy CLI
+        if: steps.find.outputs.has_images == 'true'
+        uses: aquasecurity/setup-trivy@v0.3.1
+
+      - name: Build, scan & push images
+        if: steps.find.outputs.has_images == 'true'
+        run: |
           python3 - <<'PY'
-          import json, os, pathlib, xml.etree.ElementTree as ET
+          import os, pathlib, subprocess, xml.etree.ElementTree as ET
 
           branch = os.environ["GITHUB_REF_NAME"]
+          if branch not in ("dev", "qa", "main"):
+              raise SystemExit(f"Refusing Docker image creation on branch: {branch}")
+
+          owner = os.environ["GITHUB_REPOSITORY_OWNER"].lower()
           sha7 = os.environ["GITHUB_SHA"][:7]
           run_num = os.environ["GITHUB_RUN_NUMBER"]
 
@@ -138,7 +168,6 @@ jobs:
               return ver.replace("-SNAPSHOT", "").strip() or "0.0.0"
 
           root_ver = read_pom_version(pathlib.Path("pom.xml"))
-          entries = []
           for base in ("services", "workers", "frontend"):
               base_path = pathlib.Path(base)
               if not base_path.exists():
@@ -150,77 +179,26 @@ jobs:
                       channel, version = "dev", f"{svc_ver}-dev.{run_num}.{sha7}"
                   elif branch == "qa":
                       channel, version = "qa", f"{svc_ver}-qa.{run_num}.{sha7}"
-                  elif branch == "main":
-                      channel, version = "stable", f"{svc_ver}-stable"
                   else:
-                      raise SystemExit(f"Skipping Docker image creation on branch: {branch}")
-                  entries.append({
-                      "dockerfile": df.as_posix(),
-                      "context": ctx.as_posix(),
-                      "name": ctx.name,
-                      "channel": channel,
-                      "version": version,
-                      "sha7": sha7,
-                  })
+                      channel, version = "stable", f"{svc_ver}-stable"
 
-          out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
-          with out.open("a", encoding="utf-8") as fh:
-              fh.write(f"has_images={'true' if entries else 'false'}\n")
-              fh.write(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}\n")
+                  image = f"ghcr.io/{owner}/pfos-{ctx.name.lower()}"
+                  tags = [f"{image}:{channel}", f"{image}:{version}", f"{image}:{channel}-{sha7}"]
+
+                  build_cmd = ["docker", "buildx", "build", "--load", "-f", df.as_posix()]
+                  for t in tags:
+                      build_cmd.extend(["-t", t])
+                  build_cmd.append(ctx.as_posix())
+                  subprocess.run(build_cmd, check=True)
+
+                  subprocess.run([
+                      "trivy", "image",
+                      "--severity", "HIGH,CRITICAL",
+                      "--ignore-unfixed",
+                      "--exit-code", "1",
+                      tags[1],
+                  ], check=True)
+
+                  for t in tags:
+                      subprocess.run(["docker", "push", t], check=True)
           PY
-
-  docker-publish:
-    name: Build, Scan & Push Image
-    needs: [discover-images]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main') && needs.discover-images.outputs.has_images == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJson(needs.discover-images.outputs.matrix) }}
-    env:
-      REGISTRY: ghcr.io
-      IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/pfos-${{ matrix.name }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build local image for Trivy scan
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          load: true
-          push: false
-          tags: ${{ env.IMAGE_NAME }}:${{ matrix.version }}
-
-      - name: Scan built Docker image (fail on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ env.IMAGE_NAME }}:${{ matrix.version }}
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-
-      - name: Push versioned & channel tags
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          push: true
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
-          tags: |
-            ${{ env.IMAGE_NAME }}:${{ matrix.channel }}
-            ${{ env.IMAGE_NAME }}:${{ matrix.version }}
-            ${{ env.IMAGE_NAME }}:${{ matrix.channel }}-${{ matrix.sha7 }}
