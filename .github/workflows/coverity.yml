@@ -1,0 +1,77 @@
+name: Coverity Scan
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  coverity:
+    name: Coverity Scan Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
+      - name: Verify Coverity secrets are configured
+        env:
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+          COVERITY_SCAN_EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
+        run: |
+          if [ -z "$COVERITY_SCAN_TOKEN" ] || [ -z "$COVERITY_SCAN_EMAIL" ]; then
+            echo "Missing COVERITY_SCAN_TOKEN or COVERITY_SCAN_EMAIL in repository Actions secrets."
+            exit 1
+          fi
+
+      - name: Download Coverity Scan tool
+        env:
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+        run: |
+          curl -sSL --fail-with-body \
+            --data-urlencode "token=$COVERITY_SCAN_TOKEN" \
+            --data-urlencode "project=$GITHUB_REPOSITORY" \
+            https://scan.coverity.com/download/linux64 \
+            -o coverity_tool.tgz
+          mkdir -p cov-analysis
+          tar -xzf coverity_tool.tgz --strip-components=1 -C cov-analysis
+          rm -f coverity_tool.tgz
+          echo "$(pwd)/cov-analysis/bin" >> "$GITHUB_PATH"
+
+      - name: Build with cov-build
+        run: |
+          cov-build --dir cov-int ./mvnw -B -DskipTests compile
+
+      - name: Submit build to Coverity Scan
+        env:
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+          COVERITY_SCAN_EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
+        run: |
+          tar -czf cov-int.tgz cov-int
+          PROJECT_ENC=$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["GITHUB_REPOSITORY"], safe=""))')
+          VERSION=$(git rev-parse --short HEAD)
+          HTTP_CODE=$(curl -sS --write-out "%{http_code}" --output coverity-response.txt \
+            --form token="$COVERITY_SCAN_TOKEN" \
+            --form email="$COVERITY_SCAN_EMAIL" \
+            --form file=@cov-int.tgz \
+            --form version="$VERSION" \
+            --form description="GitHub Actions build on $GITHUB_REF_NAME ($VERSION)" \
+            "https://scan.coverity.com/builds?project=$PROJECT_ENC")
+          echo "Coverity Scan HTTP status: $HTTP_CODE"
+          cat coverity-response.txt || true
+          if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "201" ]; then
+            exit 1
+          fi
