@@ -95,6 +95,15 @@ public class PfosCommonProperties {
         private int retentionDays = 30;
         private int cleanupBatchSize = 1000;
         private String lockTimeout = "5s";
+        private boolean cleanupEnabled = true;
+
+        public boolean isCleanupEnabled() {
+            return cleanupEnabled;
+        }
+
+        public void setCleanupEnabled(boolean cleanupEnabled) {
+            this.cleanupEnabled = cleanupEnabled;
+        }
 
         public int getRetentionDays() {
             return retentionDays;

@@ -15,6 +15,7 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.core.Ordered;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -26,6 +27,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.MapperFeature;
@@ -76,7 +78,8 @@ public class IdempotencyAspect {
         IdempotencyKey key = IdempotencyKey.of(request.getHeader(HEADER_IDEMPOTENCY_KEY));
         String ownerId = resolveOwnerId();
         String canonicalBody = canonicalizeRequestBody(pjp);
-        String fingerprint = RequestFingerprint.sign(request.getMethod(), request.getRequestURI(), canonicalBody);
+        String fingerprint = RequestFingerprint.sign(
+                request.getMethod(), request.getRequestURI(), request.getQueryString(), canonicalBody);
         Instant expiresAt = clockProvider.now().plus(properties.getIdempotency().getRetentionDays(), ChronoUnit.DAYS);
 
         Outcome outcome = txTemplate.execute(status -> executeInsideTx(pjp, status, ownerId, key.value(), fingerprint, expiresAt));
@@ -87,8 +90,9 @@ public class IdempotencyAspect {
             case Outcome.Success s -> s.value();
             case Outcome.ClientErrorRollback c -> {
                 requiresNewTxTemplate.executeWithoutResult(status -> {
-                    store.tryClaim(ownerId, key.value(), fingerprint, expiresAt);
-                    store.complete(ownerId, key.value(), c.httpStatus(), c.responseBodyJson(), null);
+                    if (store.tryClaim(ownerId, key.value(), fingerprint, expiresAt)) {
+                        store.complete(ownerId, key.value(), c.httpStatus(), c.responseBodyJson(), null);
+                    }
                 });
                 throw c.exception();
             }
@@ -117,6 +121,7 @@ public class IdempotencyAspect {
             }
         } catch (DataAccessException ex) {
             if (JdbcIdempotencyStore.isLockTimeout(ex)) {
+                txStatus.setRollbackOnly();
                 return new Outcome.Failure(new ApplicationException(CommonErrorCode.REQUEST_IN_PROGRESS));
             }
             throw ex;
@@ -125,7 +130,7 @@ public class IdempotencyAspect {
         Object savepoint = txStatus.createSavepoint();
         try {
             Object result = pjp.proceed();
-            int httpStatus = 200;
+            int httpStatus = resolveDefaultStatus(pjp);
             Object body = result;
             String location = null;
             if (result instanceof ResponseEntity<?> entity) {
@@ -156,6 +161,16 @@ public class IdempotencyAspect {
             txStatus.setRollbackOnly();
             return new Outcome.Failure(t);
         }
+    }
+
+    private static int resolveDefaultStatus(ProceedingJoinPoint pjp) {
+        if (pjp.getSignature() instanceof MethodSignature sig) {
+            ResponseStatus ann = AnnotatedElementUtils.findMergedAnnotation(sig.getMethod(), ResponseStatus.class);
+            if (ann != null) {
+                return ann.code().value();
+            }
+        }
+        return 200;
     }
 
     private String canonicalizeRequestBody(ProceedingJoinPoint pjp) {

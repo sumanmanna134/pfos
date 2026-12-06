@@ -14,7 +14,7 @@ class DemoArchTest {
 
     @Test
     void demoAndCommonSatisfyFinanceArchRules() {
-        FinanceArchRules.checkAll("com.pfos.common.demo");
+        FinanceArchRules.checkAll("com.pfos.common");
         FinanceArchRules.checkCommonHasNoDomainNouns();
         ErrorCodeConformance.verify(CommonErrorCode.class);
     }

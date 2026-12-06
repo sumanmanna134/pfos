@@ -4,7 +4,7 @@ public record OwnerId (String value){
 
     public static final String PX_USR = "usr";
     public static final String PX_ANONYMOUS = "anonymous";
-    public static OwnerId ANONYMOUS = new OwnerId(PX_ANONYMOUS);
+    public static final OwnerId ANONYMOUS = new OwnerId(PX_ANONYMOUS);
 
     public OwnerId{
        if(value==null || (!"anonymous".equals(value)) && !PrefixedUlid.isValid("usr", value)){

@@ -128,4 +128,31 @@ class DemoContractIT extends AbstractContractTest {
         assertThat(docs.statusCode()).isEqualTo(200);
         assertThat(docs.asString()).contains("ApiResponseWidgetView");
     }
+
+    @Test
+    void mapsValidationDetailsAndHttpErrors() {
+        Response invalid = given().baseUri(baseUrl())
+                .auth().oauth2(validBearerToken())
+                .header("Idempotency-Key", "val-" + PrefixedUlid.generate("req"))
+                .contentType(ContentType.JSON)
+                .body("""
+                        {"name":"","price":{"amount":"10.00","currency":"INR"}}
+                        """)
+                .post("/v1/widgets");
+        var details = ApiEnvelopeAssertions.assertErrorEnvelope(invalid, 400, "VALIDATION_FAILED");
+        assertThat(details.getList("error.details.code", String.class)).contains("NOT_BLANK");
+
+        Response methodNotAllowed = given().baseUri(baseUrl())
+                .auth().oauth2(validBearerToken())
+                .delete("/v1/widgets");
+        ApiEnvelopeAssertions.assertErrorEnvelope(methodNotAllowed, 405, "METHOD_NOT_ALLOWED");
+
+        Response unsupportedMedia = given().baseUri(baseUrl())
+                .auth().oauth2(validBearerToken())
+                .header("Idempotency-Key", "media-" + PrefixedUlid.generate("req"))
+                .contentType(ContentType.TEXT)
+                .body("plain")
+                .post("/v1/widgets");
+        ApiEnvelopeAssertions.assertErrorEnvelope(unsupportedMedia, 415, "MEDIA_TYPE_NOT_SUPPORTED");
+    }
 }

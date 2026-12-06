@@ -13,9 +13,11 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +43,7 @@ class DemoIdempotencyIT {
     static void configure(DynamicPropertyRegistry registry) {
         PostgresFixture.registerProperties(registry);
         registry.add("pfos.security.jwks-uri", TOKENS::jwksUri);
+        registry.add("pfos.idempotency.lock-timeout", () -> "200ms");
     }
 
     @AfterAll
@@ -154,5 +157,67 @@ class DemoIdempotencyIT {
         Response missingKey = given().baseUri(baseUrl()).auth().oauth2(token())
                 .contentType(ContentType.JSON).body(body422).post("/v1/widgets");
         ApiEnvelopeAssertions.assertErrorEnvelope(missingKey, 400, "IDEMPOTENCY_KEY_REQUIRED");
+
+        Response badKeyChars = given().baseUri(baseUrl()).auth().oauth2(token())
+                .header("Idempotency-Key", "bad key!")
+                .contentType(ContentType.JSON).body(body422).post("/v1/widgets");
+        ApiEnvelopeAssertions.assertErrorEnvelope(badKeyChars, 400, "IDEMPOTENCY_KEY_REQUIRED");
+
+        // I1: ensure completed rows (response_status != 0) cannot be overwritten
+        Integer statusBefore = jdbc.queryForObject(
+                "SELECT response_status FROM idempotency_record WHERE idem_key = ?", Integer.class, k422);
+        assertThat(statusBefore).isEqualTo(422);
+        int overwritten = jdbc.update(
+                "UPDATE idempotency_record SET response_status = 500 WHERE owner_id = ? AND idem_key = ? AND response_status = 0",
+                OWNER, k422);
+        assertThat(overwritten).isZero();
+    }
+
+    @Test
+    void lockTimeoutReturns409InProgressInsteadOf500() throws Exception {
+        String key = "lock-" + PrefixedUlid.generate("req");
+        String body = """
+                {"name":"slow-widget","price":{"amount":"15.00","currency":"INR"}}
+                """;
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch firstStarted = new CountDownLatch(1);
+            Future<Response> first = pool.submit(() -> {
+                firstStarted.countDown();
+                return given().baseUri(baseUrl()).auth().oauth2(token())
+                        .header("Idempotency-Key", key)
+                        .contentType(ContentType.JSON).body(body)
+                        .post("/v1/widgets/slow");
+            });
+            assertThat(firstStarted.await(2, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(150L);
+            Response second = given().baseUri(baseUrl()).auth().oauth2(token())
+                    .header("Idempotency-Key", key)
+                    .contentType(ContentType.JSON).body(body)
+                    .post("/v1/widgets/slow");
+            ApiEnvelopeAssertions.assertErrorEnvelope(second, 409, "REQUEST_IN_PROGRESS");
+            ApiEnvelopeAssertions.assertSuccessEnvelope(first.get(10, TimeUnit.SECONDS), 201);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void expiredIdempotencyRecordCanBeClaimedWithDifferentPayload() {
+        String key = "expired-" + PrefixedUlid.generate("req");
+        jdbc.update(
+                "INSERT INTO idempotency_record "
+                        + "(owner_id, idem_key, fingerprint, response_status, response_body, location, expires_at) "
+                        + "VALUES (?, ?, ?, 201, '{\"data\":{\"id\":\"old\"}}'::jsonb, '/v1/widgets/old', now() - interval '1 hour')",
+                OWNER, key, "0".repeat(64));
+
+        Response fresh = given().baseUri(baseUrl()).auth().oauth2(token())
+                .header("Idempotency-Key", key)
+                .contentType(ContentType.JSON)
+                .body("""
+                        {"name":"reused-after-expiry","price":{"amount":"99.00","currency":"INR"}}
+                        """)
+                .post("/v1/widgets");
+        ApiEnvelopeAssertions.assertSuccessEnvelope(fresh, 201);
     }
 }

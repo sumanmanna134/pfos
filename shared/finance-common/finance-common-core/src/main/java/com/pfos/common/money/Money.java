@@ -6,8 +6,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Currency;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 public record Money(long amountMinor, Currency currency) {
+    private static final Pattern CANONICAL_DECIMAL_PATTERN = Pattern.compile("^-?\\d+(?:\\.\\d+)?$");
     public Money{
         Objects.requireNonNull(currency, "currency");
         if(currency.getDefaultFractionDigits()<0){
@@ -42,13 +44,13 @@ public record Money(long amountMinor, Currency currency) {
 
     public static Money fromExactString(String rawAmount, Currency currency){
         Objects.requireNonNull(currency, "currency");
-        if(rawAmount==null || rawAmount.isBlank()){
-            throw new InvalidMoneyException("amount", "AMOUNT_NOT_A_NUMBER", "Monetary amount is blank");
+        if(rawAmount==null || rawAmount.isBlank() || !CANONICAL_DECIMAL_PATTERN.matcher(rawAmount).matches()){
+            throw new InvalidMoneyException("amount", "AMOUNT_NOT_A_NUMBER", "Monetary amount must be a canonical decimal string");
         }
         int digits = requireMinorDigits(currency);
         BigDecimal bd;
         try{
-            bd = new BigDecimal(rawAmount.trim());
+            bd = new BigDecimal(rawAmount);
 
         }catch (NumberFormatException ex){
             throw new InvalidMoneyException("amount", "AMOUNT_NOT_A_NUMBER", "Invalid monetary number");

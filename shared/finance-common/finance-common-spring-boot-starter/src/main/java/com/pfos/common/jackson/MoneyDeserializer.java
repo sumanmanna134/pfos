@@ -1,9 +1,5 @@
 package com.pfos.common.jackson;
 
-import com.nimbusds.jose.shaded.gson.JsonDeserializationContext;
-import com.nimbusds.jose.shaded.gson.JsonDeserializer;
-import com.nimbusds.jose.shaded.gson.JsonElement;
-import com.nimbusds.jose.shaded.gson.JsonParseException;
 import com.pfos.common.money.InvalidMoneyException;
 import com.pfos.common.money.Money;
 import tools.jackson.core.JacksonException;
@@ -13,7 +9,6 @@ import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ValueDeserializer;
 
-import java.lang.reflect.Type;
 import java.util.Currency;
 import java.util.Set;
 

@@ -37,6 +37,10 @@ public class CurrentOwnerArgumentResolver implements HandlerMethodArgumentResolv
                 }
             }
         }
+        CurrentOwner annotation = parameter.getParameterAnnotation(CurrentOwner.class);
+        if (annotation == null || annotation.required()) {
+            throw new ApplicationException(CommonErrorCode.AUTH_TOKEN_INVALID);
+        }
         return OwnerId.ANONYMOUS;
     }
 }

@@ -102,7 +102,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         List<FieldErrorDetail> details = ex.getBindingResult().getFieldErrors().stream()
-                .map(fe -> new FieldErrorDetail(fe.getField(), fe.getCode(), fe.getDefaultMessage()))
+                .map(fe -> new FieldErrorDetail(fe.getField(), toUpperSnake(fe.getCode()), fe.getDefaultMessage()))
                 .toList();
         return asObject(factory.responseEntity(CommonErrorCode.VALIDATION_FAILED, CommonErrorCode.VALIDATION_FAILED.defaultMessage(), details));
     }
@@ -171,6 +171,24 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @SuppressWarnings("unchecked")
     private static ResponseEntity<Object> asObject(ResponseEntity<ApiResponse<Void>> response) {
         return (ResponseEntity<Object>) (ResponseEntity<?>) response;
+    }
+
+    private static String toUpperSnake(String code) {
+        if (code == null || code.isBlank()) {
+            return "VALIDATION_ERROR";
+        }
+        StringBuilder sb = new StringBuilder(code.length() + 4);
+        for (int i = 0; i < code.length(); i++) {
+            char ch = code.charAt(i);
+            if (Character.isUpperCase(ch) && i > 0 && Character.isLowerCase(code.charAt(i - 1))) {
+                sb.append('_');
+            } else if (!Character.isLetterOrDigit(ch)) {
+                sb.append('_');
+                continue;
+            }
+            sb.append(Character.toUpperCase(ch));
+        }
+        return sb.toString();
     }
 
     private static String currentRequestId() {

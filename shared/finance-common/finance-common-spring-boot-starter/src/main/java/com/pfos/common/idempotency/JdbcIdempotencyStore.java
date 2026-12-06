@@ -28,7 +28,14 @@ public class JdbcIdempotencyStore {
                 "INSERT INTO idempotency_record "
                         + "(owner_id, idem_key, fingerprint, response_status, response_body, location, expires_at) "
                         + "VALUES (?, ?, ?, 0, '{}'::jsonb, NULL, ?) "
-                        + "ON CONFLICT (owner_id, idem_key) DO NOTHING",
+                        + "ON CONFLICT (owner_id, idem_key) DO UPDATE "
+                        + "SET fingerprint = EXCLUDED.fingerprint, "
+                        + "    response_status = 0, "
+                        + "    response_body = '{}'::jsonb, "
+                        + "    location = NULL, "
+                        + "    created_at = now(), "
+                        + "    expires_at = EXCLUDED.expires_at "
+                        + "WHERE idempotency_record.expires_at < now()",
                 ownerId, idemKey, fingerprint, Timestamp.from(expiresAt));
         return updated == 1;
     }
@@ -49,7 +56,7 @@ public class JdbcIdempotencyStore {
     public void complete(String ownerId, String idemKey, int status, String responseBodyJson, String location) {
         jdbc.update(
                 "UPDATE idempotency_record SET response_status = ?, response_body = ?::jsonb, location = ? "
-                        + "WHERE owner_id = ? AND idem_key = ?",
+                        + "WHERE owner_id = ? AND idem_key = ? AND response_status = 0",
                 status, responseBodyJson, location, ownerId, idemKey);
     }
 

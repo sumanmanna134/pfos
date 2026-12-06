@@ -11,6 +11,7 @@ import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import org.junit.jupiter.api.Test;
 
 class MoneyPropertyTest {
 
@@ -50,6 +51,15 @@ class MoneyPropertyTest {
         String tooPrecise = new BigDecimal(base).movePointLeft(2).toPlainString() + "5";
         assertThatThrownBy(() -> Money.fromExactString(tooPrecise, INR))
                 .isInstanceOf(InvalidMoneyException.class);
+    }
+
+    @Test
+    void rejectsNonCanonicalDecimalStrings() {
+        for (String bad : new String[]{"1E+3", "+12", " 12 ", "12.", ".50", "abc"}) {
+            assertThatThrownBy(() -> Money.fromExactString(bad, INR))
+                    .isInstanceOf(InvalidMoneyException.class);
+        }
+        assertThat(Money.fromExactString("-10.50", INR)).isEqualTo(Money.ofMinor(-1050L, INR));
     }
 
     @Provide

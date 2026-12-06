@@ -19,4 +19,12 @@ class SensitiveDataMaskerTest {
         assertThat(masked).doesNotContain("abc.def.ghi").doesNotContain("987654321012").doesNotContain("bob@bank.in");
         assertThat(masked).contains("Bearer ***").contains("XXXX1012").contains("b***@bank.in");
     }
+
+    @Test
+    void masksSpacedAndHyphenatedCardNumbers() {
+        assertThat(masker.maskText("card 4111 1111 1111 1111 ok")).isEqualTo("card XXXX1111 ok");
+        assertThat(masker.maskText("card 4111-1111-1111-1111 ok")).isEqualTo("card XXXX1111 ok");
+        assertThat(masker.mask("4111 1111 1111 1111", Sensitive.Kind.AUTO)).isEqualTo("XXXX1111");
+        assertThat(masker.mask("4111-1111-1111-1111", Sensitive.Kind.AUTO)).isEqualTo("XXXX1111");
+    }
 }

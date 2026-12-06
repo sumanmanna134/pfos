@@ -7,6 +7,10 @@ import org.springframework.boot.logging.structured.StructuredLoggingJsonMembersC
 public class PfosStructuredLoggingCustomizer implements StructuredLoggingJsonMembersCustomizer<Object> {
     private final SensitiveDataMasker masker;
 
+    public PfosStructuredLoggingCustomizer() {
+        this(new SensitiveDataMasker());
+    }
+
     public PfosStructuredLoggingCustomizer(SensitiveDataMasker masker) {
         this.masker = masker;
     }
@@ -19,6 +23,7 @@ public class PfosStructuredLoggingCustomizer implements StructuredLoggingJsonMem
                     String name = path.toUnescapedString();
                     return "message".equals(name)
                         || "error.message".equals(name)
+                        || "error.stack_trace".equals(name)
                         || name.endsWith(".message");
                 })
         );

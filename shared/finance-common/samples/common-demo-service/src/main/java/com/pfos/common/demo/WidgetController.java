@@ -4,6 +4,7 @@ import com.pfos.common.api.ApiResponse;
 import com.pfos.common.error.ApplicationException;
 import com.pfos.common.error.CommonErrorCode;
 import com.pfos.common.id.OwnerId;
+import com.pfos.common.id.PathIds;
 import com.pfos.common.id.PrefixedUlid;
 import com.pfos.common.idempotency.Idempotent;
 import com.pfos.common.logging.LogSafe;
@@ -74,9 +75,7 @@ public class WidgetController {
     public ApiResponse<WidgetView> getWidget(
             @CurrentOwner OwnerId ownerId,
             @PathVariable String id) {
-        if (!PrefixedUlid.isValid("wdg", id)) {
-            throw new ApplicationException(CommonErrorCode.RESOURCE_NOT_FOUND);
-        }
+        PathIds.require("wdg", id);
         List<WidgetView> rows = jdbc.query(
                 "SELECT id, name, amount_minor, currency, version FROM demo_widget WHERE id = ? AND owner_id = ?",
                 (rs, i) -> new WidgetView(
@@ -97,9 +96,7 @@ public class WidgetController {
             @CurrentOwner OwnerId ownerId,
             @PathVariable String id,
             @Valid @RequestBody RenameWidgetRequest request) {
-        if (!PrefixedUlid.isValid("wdg", id)) {
-            throw new ApplicationException(CommonErrorCode.RESOURCE_NOT_FOUND);
-        }
+        PathIds.require("wdg", id);
         int updated = jdbc.update(
                 "UPDATE demo_widget SET name = ?, version = version + 1 WHERE id = ? AND owner_id = ?",
                 request.name(), id, ownerId.value());
@@ -112,6 +109,34 @@ public class WidgetController {
     @GetMapping("/boom")
     public ApiResponse<Void> boom() {
         throw new IllegalStateException("SELECT * FROM secret_table failed");
+    }
+
+    @GetMapping("/boom-secret")
+    public ApiResponse<Void> boomSecret() {
+        IllegalStateException ex = new IllegalStateException(
+                "Failure calling Bearer eyJaaaa.bbbb.cccc for 4111 1111 1111 1111");
+        log.error("Simulated downstream error", ex);
+        throw ex;
+    }
+
+    @PostMapping("/widgets/slow")
+    @Idempotent
+    @Transactional
+    public ResponseEntity<ApiResponse<WidgetView>> createSlowWidget(
+            @CurrentOwner OwnerId ownerId,
+            @Valid @RequestBody CreateWidgetRequest request) throws InterruptedException {
+        Thread.sleep(1000L);
+        return createWidget(ownerId, request);
+    }
+
+    @GetMapping("/public/owner-required")
+    public ApiResponse<String> publicOwnerRequired(@CurrentOwner OwnerId ownerId) {
+        return apiResponses.ok(ownerId.value());
+    }
+
+    @GetMapping("/public/owner-optional")
+    public ApiResponse<String> publicOwnerOptional(@CurrentOwner(required = false) OwnerId ownerId) {
+        return apiResponses.ok(ownerId.value());
     }
 
     public record CreateWidgetRequest(

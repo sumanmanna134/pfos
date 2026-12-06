@@ -9,6 +9,7 @@ import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -47,6 +48,11 @@ public class PfosIdempotencyAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    @ConditionalOnProperty(
+            prefix = "pfos.idempotency",
+            name = "cleanup-enabled",
+            havingValue = "true",
+            matchIfMissing = true)
     public IdempotencyCleanupJob idempotencyCleanupJob(
             JdbcIdempotencyStore store,
             ClockProvider clockProvider,
