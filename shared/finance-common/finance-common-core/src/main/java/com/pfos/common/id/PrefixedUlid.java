@@ -5,12 +5,12 @@ import com.github.f4b6a3.ulid.UlidCreator;
 
 import java.util.regex.Pattern;
 
-public final class PrefixUlid {
+public final class PrefixedUlid {
     private static final Pattern PREFIX_PATTERN = Pattern.compile("^[a-z]{2,4}$");
     // Excludes I,L,O U to avoid visual confusion
     public static final Pattern CROCKFORD_UPPER_26 = Pattern.compile("^[0-9A-HJKMNP-TV-Z]{26}$");
 
-    private PrefixUlid(){}
+    private PrefixedUlid(){}
 
     public static String generate(String prefix){
         validatePrefix(prefix);
@@ -27,7 +27,7 @@ public final class PrefixUlid {
     }
 
     public static boolean isValid(String expectedPrefix, String value){
-        if(!isValidPrefix(expectedPrefix)){
+        if(!isValidPrefix(expectedPrefix) || value == null){
             return false;
         }
         int sep = value.indexOf("_");

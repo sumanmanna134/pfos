@@ -7,7 +7,7 @@ public record OwnerId (String value){
     public static OwnerId ANONYMOUS = new OwnerId(PX_ANONYMOUS);
 
     public OwnerId{
-       if(value==null || (!"anonymous".equals(value)) && !PrefixUlid.isValid("usr", value)){
+       if(value==null || (!"anonymous".equals(value)) && !PrefixedUlid.isValid("usr", value)){
             throw new IllegalArgumentException("Owner Id must be 'anonymous' or a valid usr_<ULID>");
        }
     }
@@ -21,7 +21,7 @@ public record OwnerId (String value){
     }
 
     public static OwnerId generate(){
-        return new OwnerId(PrefixUlid.generate(PX_USR));
+        return new OwnerId(PrefixedUlid.generate(PX_USR));
     }
 
     public boolean isAnonymous(){

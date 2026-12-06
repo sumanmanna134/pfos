@@ -60,8 +60,8 @@ public record Money(long amountMinor, Currency currency) {
         }
         try{
             long minor = bd.setScale(digits, RoundingMode.UNNECESSARY)
-                .movePointLeft(digits)
-                .longValue();
+                .movePointRight(digits)
+                .longValueExact();
             return new Money(minor, currency);
         }catch (ArithmeticException e){
             throw new InvalidMoneyException("amount", "AMOUNT_OVERFLOW", "Monetary amount is out of range");

@@ -1,7 +1,7 @@
 package com.pfos.common.context;
 
 import com.github.f4b6a3.ulid.Ulid;
-import com.pfos.common.id.PrefixUlid;
+import com.pfos.common.id.PrefixedUlid;
 
 import java.util.UUID;
 
@@ -19,22 +19,22 @@ public record RequestContext (String requestId, String correlationId){
 
 
     public static String newRequestId(){
-        return PrefixUlid.generate("req");
+        return PrefixedUlid.generate("req");
     }
 
     public static String newCorrelationId(){
-        return PrefixUlid.generate("cor").substring(4);
+        return PrefixedUlid.generate("cor").substring(4);
     }
 
     public static boolean isValidRequestId(String value){
-        return PrefixUlid.isValid("req", value);
+        return PrefixedUlid.isValid("req", value);
     }
 
     public static boolean isValidCorrelationId(String value){
         if(value==null || value.isBlank()){
             return false;
         }
-        if(PrefixUlid.CROCKFORD_UPPER_26.matcher(value).matches() && Ulid.isValid(value)){
+        if(PrefixedUlid.CROCKFORD_UPPER_26.matcher(value).matches() && Ulid.isValid(value)){
             return true;
         }
 

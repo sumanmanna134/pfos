@@ -3,7 +3,7 @@ package com.pfos.common.masking;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-public final class SensitiveDataMaker {
+public final class SensitiveDataMasker {
     private static Pattern BEARER_PATTERN = Pattern.compile("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+");
     private static final Pattern JWT_PATTERN = Pattern.compile("\\beyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\b");
     private static final Pattern DIGIT_RUN_PATTERN = Pattern.compile("(?<!\\d)(\\d{9,18})(?!\\d)");
@@ -35,7 +35,7 @@ public final class SensitiveDataMaker {
         return "****";
     }
 
-    private String maskText(String text){
+    public String maskText(String text){
         if(text==null || text.isEmpty()){
             return  text;
         }

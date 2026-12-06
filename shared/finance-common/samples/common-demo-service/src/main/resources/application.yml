@@ -1,6 +1,11 @@
 spring:
   application:
     name: common-demo-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/devdb
+    username: postgres
+    password:
+
   mvc:
     problemdetails:
       enabled: false

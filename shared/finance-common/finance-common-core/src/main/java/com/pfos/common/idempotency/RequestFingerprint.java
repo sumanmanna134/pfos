@@ -6,8 +6,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
 
-public final class RequestFingerPrint {
-    private RequestFingerPrint(){
+public final class RequestFingerprint {
+    private RequestFingerprint(){
 
     }
 
