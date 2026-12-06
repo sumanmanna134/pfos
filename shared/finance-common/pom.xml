@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="
+         http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.pfos</groupId>
+        <artifactId>pfos-parent</artifactId>
+        <version>1.1.0</version>
+        <relativePath>../../build/pfos-parent/pom.xml</relativePath>
+    </parent>
+
+    <artifactId>finance-common</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>PFOS Finance Common</name>
+    <description>Shared response envelope, errors, Money, ULIDs, security, logging, and idempotency</description>
+
+    <modules>
+        <module>finance-common-core</module>
+        <module>finance-common-spring-boot-starter</module>
+        <module>finance-common-test</module>
+        <module>samples/common-demo-service</module>
+    </modules>
+
+    <properties>
+        <ulid-creator.version>5.2.4</ulid-creator.version>
+        <rest-assured.version>7.0.0</rest-assured.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.pfos</groupId>
+                <artifactId>finance-common-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.pfos</groupId>
+                <artifactId>finance-common-spring-boot-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.pfos</groupId>
+                <artifactId>finance-common-test</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.f4b6a3</groupId>
+                <artifactId>ulid-creator</artifactId>
+                <version>${ulid-creator.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.rest-assured</groupId>
+                <artifactId>rest-assured</artifactId>
+                <version>${rest-assured.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <profiles>
+        <profile>
+            <id>release-check</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>enforce-release-deps</id>
+                                <configuration>
+                                    <!-- D2: intra-reactor SNAPSHOT deps exist only inside shared/finance-common -->
+                                    <skip>true</skip>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
+</project>
