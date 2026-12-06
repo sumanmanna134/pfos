@@ -29,7 +29,7 @@ work/**/code-draft/
 .sonar/
 # Temporary files
 .tmp/
-docs/
 .temp/
+docs/
 graphify-out/
 

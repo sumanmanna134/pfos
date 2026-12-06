@@ -1,0 +1,46 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	request_body {
+		max_size 25MB
+	}
+
+	header {
+		Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; object-src 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	@health path /healthz
+	handle @health {
+		respond "ok" 200
+	}
+
+	@backend path /api/* /auth/*
+	handle @backend {
+		request_header -X-Forwarded-For
+		request_header -X-Forwarded-Proto
+		request_header -X-Forwarded-Host
+		request_header -X-Forwarded-Port
+		reverse_proxy gateway:8080
+	}
+
+	handle {
+		root * /srv/static
+		file_server
+	}
+
+	handle_errors {
+		@gateway_down expression `{err.status_code} == 502 || {err.status_code} == 503 || {err.status_code} == 504`
+		handle @gateway_down {
+			header Content-Type "application/json"
+			respond `{"success":false,"data":null,"error":{"code":"MAINTENANCE_IN_PROGRESS","category":"EXTERNAL","message":"Service is temporarily in maintenance","retryable":true},"meta":{"version":"v1"}}` 503
+		}
+		respond `{"success":false,"data":null,"error":{"code":"INTERNAL_SERVER_ERROR","category":"INTERNAL","message":"Unexpected edge error","retryable":false},"meta":{"version":"v1"}}` {err.status_code}
+	}
+}
