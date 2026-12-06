@@ -1,0 +1,140 @@
+{
+  "rabbit_version": "4.0",
+  "vhosts": [
+    {
+      "name": "pfos",
+      "default_queue_type": "quorum",
+      "metadata": {
+        "default_queue_type": "quorum"
+      }
+    }
+  ],
+  "users": [
+    {
+      "name": "ledger_svc",
+      "password_hash": "__HASH_LEDGER_SVC__",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "planning_svc",
+      "password_hash": "__HASH_PLANNING_SVC__",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "insight_svc",
+      "password_hash": "__HASH_INSIGHT_SVC__",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "document_svc",
+      "password_hash": "__HASH_DOCUMENT_SVC__",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "sync_svc",
+      "password_hash": "__HASH_SYNC_SVC__",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "extraction_worker",
+      "password_hash": "__HASH_EXTRACTION_WORKER__",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "ops_admin",
+      "password_hash": "__HASH_OPS_ADMIN__",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": ["administrator"]
+    }
+  ],
+  "permissions": [
+    {
+      "user": "ledger_svc",
+      "vhost": "pfos",
+      "configure": "^pfos\\..*",
+      "write": "^pfos\\..*",
+      "read": "^pfos\\..*"
+    },
+    {
+      "user": "planning_svc",
+      "vhost": "pfos",
+      "configure": "^pfos\\..*",
+      "write": "^pfos\\..*",
+      "read": "^pfos\\..*"
+    },
+    {
+      "user": "insight_svc",
+      "vhost": "pfos",
+      "configure": "^pfos\\..*",
+      "write": "^pfos\\..*",
+      "read": "^pfos\\..*"
+    },
+    {
+      "user": "document_svc",
+      "vhost": "pfos",
+      "configure": "^pfos\\..*",
+      "write": "^pfos\\..*",
+      "read": "^pfos\\..*"
+    },
+    {
+      "user": "sync_svc",
+      "vhost": "pfos",
+      "configure": "^pfos\\..*",
+      "write": "^pfos\\..*",
+      "read": "^pfos\\..*"
+    },
+    {
+      "user": "extraction_worker",
+      "vhost": "pfos",
+      "configure": "^pfos\\..*",
+      "write": "^pfos\\..*",
+      "read": "^pfos\\..*"
+    },
+    {
+      "user": "ops_admin",
+      "vhost": "pfos",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "pfos.events",
+      "vhost": "pfos",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "pfos.dlx",
+      "vhost": "pfos",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "policies": [
+    {
+      "vhost": "pfos",
+      "name": "pfos-delivery-limit",
+      "pattern": ".*",
+      "apply-to": "quorum_queues",
+      "definition": {
+        "delivery-limit": 10,
+        "dead-letter-exchange": "pfos.dlx"
+      },
+      "priority": 0
+    }
+  ]
+}
