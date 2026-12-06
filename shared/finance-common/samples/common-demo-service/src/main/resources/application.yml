@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: common-demo-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/devdb
+    username: postgres
+    password:
+
+  mvc:
+    problemdetails:
+      enabled: false
+
+management:
+  server:
+    port: 0
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+
+pfos:
+  security:
+    public-paths:
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /v1/public/**
