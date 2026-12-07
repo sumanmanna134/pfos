@@ -57,44 +57,44 @@
     {
       "user": "ledger_svc",
       "vhost": "pfos",
-      "configure": "^pfos\\..*",
-      "write": "^pfos\\..*",
-      "read": "^pfos\\..*"
+      "configure": "^pfos\\.ledger\\..*",
+      "write": "^(pfos\\.events|pfos\\.ledger\\..*)$",
+      "read": "^(pfos\\.events|pfos\\.dlx|pfos\\.ledger\\..*)$"
     },
     {
       "user": "planning_svc",
       "vhost": "pfos",
-      "configure": "^pfos\\..*",
-      "write": "^pfos\\..*",
-      "read": "^pfos\\..*"
+      "configure": "^pfos\\.planning\\..*",
+      "write": "^(pfos\\.events|pfos\\.planning\\..*)$",
+      "read": "^(pfos\\.events|pfos\\.dlx|pfos\\.planning\\..*)$"
     },
     {
       "user": "insight_svc",
       "vhost": "pfos",
-      "configure": "^pfos\\..*",
-      "write": "^pfos\\..*",
-      "read": "^pfos\\..*"
+      "configure": "^pfos\\.insight\\..*",
+      "write": "^(pfos\\.events|pfos\\.insight\\..*)$",
+      "read": "^(pfos\\.events|pfos\\.dlx|pfos\\.insight\\..*)$"
     },
     {
       "user": "document_svc",
       "vhost": "pfos",
-      "configure": "^pfos\\..*",
-      "write": "^pfos\\..*",
-      "read": "^pfos\\..*"
+      "configure": "^pfos\\.document\\..*",
+      "write": "^(pfos\\.events|pfos\\.document\\..*)$",
+      "read": "^(pfos\\.events|pfos\\.dlx|pfos\\.document\\..*)$"
     },
     {
       "user": "sync_svc",
       "vhost": "pfos",
-      "configure": "^pfos\\..*",
-      "write": "^pfos\\..*",
-      "read": "^pfos\\..*"
+      "configure": "^pfos\\.sync\\..*",
+      "write": "^(pfos\\.events|pfos\\.sync\\..*)$",
+      "read": "^(pfos\\.events|pfos\\.dlx|pfos\\.sync\\..*)$"
     },
     {
       "user": "extraction_worker",
       "vhost": "pfos",
-      "configure": "^pfos\\..*",
-      "write": "^pfos\\..*",
-      "read": "^pfos\\..*"
+      "configure": "^pfos\\.extraction\\..*",
+      "write": "^(pfos\\.events|pfos\\.extraction\\..*)$",
+      "read": "^(pfos\\.events|pfos\\.dlx|pfos\\.extraction\\..*)$"
     },
     {
       "user": "ops_admin",
@@ -128,7 +128,7 @@
     {
       "vhost": "pfos",
       "name": "pfos-delivery-limit",
-      "pattern": ".*",
+      "pattern": "^(?!.*\\.dlq$).*$",
       "apply-to": "quorum_queues",
       "definition": {
         "delivery-limit": 10,

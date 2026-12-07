@@ -16,6 +16,11 @@
 		-Server
 	}
 
+	map {http.request.header.X-Correlation-Id} {corr_id} {
+		~^([A-Za-z0-9._:-]{1,128})$ "${1}"
+		default {http.request.uuid}
+	}
+
 	@health path /healthz
 	handle @health {
 		respond "ok" 200
@@ -36,11 +41,11 @@
 	}
 
 	handle_errors {
+		header Content-Type "application/json"
 		@gateway_down expression `{err.status_code} == 502 || {err.status_code} == 503 || {err.status_code} == 504`
 		handle @gateway_down {
-			header Content-Type "application/json"
-			respond `{"success":false,"data":null,"error":{"code":"MAINTENANCE_IN_PROGRESS","category":"EXTERNAL","message":"Service is temporarily in maintenance","retryable":true},"meta":{"version":"v1"}}` 503
+			respond `{"success":false,"data":null,"error":{"code":"GATEWAY_UNAVAILABLE","category":"INFRASTRUCTURE","message":"Upstream service is temporarily unavailable","retryable":true},"meta":{"version":"v1","requestId":"{http.request.uuid}","correlationId":"{corr_id}","timestamp":"{time.now.rfc3339}"}}` 503
 		}
-		respond `{"success":false,"data":null,"error":{"code":"INTERNAL_SERVER_ERROR","category":"INTERNAL","message":"Unexpected edge error","retryable":false},"meta":{"version":"v1"}}` {err.status_code}
+		respond `{"success":false,"data":null,"error":{"code":"INTERNAL_SERVER_ERROR","category":"INTERNAL","message":"Unexpected edge error","retryable":false},"meta":{"version":"v1","requestId":"{http.request.uuid}","correlationId":"{corr_id}","timestamp":"{time.now.rfc3339}"}}` {err.status_code}
 	}
 }
