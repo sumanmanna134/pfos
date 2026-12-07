@@ -1,0 +1,292 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+  push:
+    branches: [dev, qa, main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-verify:
+    name: build-verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
+      - name: Verify build and tests
+        run: ./mvnw -B verify
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: |
+            **/target/surefire-reports/**
+            **/target/failsafe-reports/**
+          retention-days: 7
+          if-no-files-found: ignore
+
+  release-check:
+    name: release-check
+    runs-on: ubuntu-latest
+    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
+      - name: Enforce no SNAPSHOT dependencies
+        run: ./mvnw -B -Prelease-check validate
+
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  codeql:
+    name: codeql
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      - name: Compile Java sources for CodeQL
+        run: ./mvnw -B -DskipTests compile
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:java-kotlin
+
+  trivy-fs:
+    name: trivy-fs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Scan repo for misconfigurations and secrets
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          exit-code: "1"
+
+      - name: Generate Trivy SARIF
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          format: sarif
+          output: trivy-results.sarif
+
+      - name: Upload Trivy SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        continue-on-error: true
+        with:
+          sarif_file: trivy-results.sarif
+
+  images:
+    name: images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check for service Dockerfiles
+        id: find
+        run: |
+          FILES=$(find services workers frontend -maxdepth 2 -name Dockerfile 2>/dev/null | sort || true)
+          if [ -z "$FILES" ]; then
+            echo "has_images=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No service Dockerfiles found under services/, workers/, or frontend/ yet — skipping image build and scan."
+          else
+            echo "has_images=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.find.outputs.has_images == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+
+      - if: steps.find.outputs.has_images == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - if: steps.find.outputs.has_images == 'true'
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+
+      - name: Build jars, build images, scan, and optionally push on branch push
+        if: steps.find.outputs.has_images == 'true'
+        env:
+          GHCR_ENABLED: ${{ vars.PFOS_GHCR_ENABLED }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ./mvnw -B -f shared/finance-common/pom.xml install -DskipTests
+          ./mvnw -B package -DskipTests
+          if [ -x ./tools/docker/build-images.sh ]; then
+            ./tools/docker/build-images.sh
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          OWNER_LOWER=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GHCR_ENABLED:-false}" = "true" ]; then
+            printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          fi
+          for df in $(find services workers frontend -maxdepth 2 -name Dockerfile 2>/dev/null | sort); do
+            svc="$(basename "$(dirname "$df")" | tr '[:upper:]' '[:lower:]')"
+            local_tag="pfos-${svc}:ci-scan"
+            if ! docker image inspect "$local_tag" >/dev/null 2>&1; then
+              docker buildx build --load -f "$df" -t "$local_tag" .
+            fi
+            trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml "$local_tag"
+            if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GHCR_ENABLED:-false}" = "true" ]; then
+              repo="ghcr.io/${OWNER_LOWER}/pfos-${svc}"
+              case "${GITHUB_REF_NAME}" in
+                dev)
+                  tags=("${repo}:dev-${SHORT_SHA}" "${repo}:dev-latest")
+                  ;;
+                qa)
+                  tags=("${repo}:qa-${SHORT_SHA}" "${repo}:qa-latest")
+                  ;;
+                main)
+                  RELEASE_TAG="$(git tag --points-at HEAD 'v[0-9]*' | head -n1 || true)"
+                  [ -n "$RELEASE_TAG" ] || { echo "::error::main push without a release tag (vX.Y.Z) on HEAD"; exit 1; }
+                  case "$RELEASE_TAG" in *SNAPSHOT*) echo "::error::SNAPSHOT tag"; exit 1;; esac
+                  if docker manifest inspect "${repo}:${RELEASE_TAG#v}" >/dev/null 2>&1; then
+                    echo "::error::${repo}:${RELEASE_TAG#v} already exists (tags are immutable)"; exit 1
+                  fi
+                  tags=("${repo}:${RELEASE_TAG#v}" "${repo}:${SHORT_SHA}")
+                  ;;
+                *)
+                  tags=()
+                  ;;
+              esac
+              for t in "${tags[@]}"; do
+                docker tag "$local_tag" "$t"
+                docker push "$t"
+              done
+            fi
+          done
+
+  promotion-path:
+    name: promotion-path
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Allow only dev->qa and qa->main promotion PRs
+        run: |
+          case "${{ github.base_ref }}:${{ github.head_ref }}" in
+            qa:dev|main:qa) echo "ok" ;;
+            qa:*|main:*) echo "::error::PRs into ${{ github.base_ref }} must come from the previous stage"; exit 1 ;;
+            *) echo "ok (not a promotion branch)" ;;
+          esac
+
+  # Future gates (added in TASK-AUTH-001 and TASK-AUTH-003):
+  # - openapi-drift: compare generated OpenAPI specs against docs/openapi/
+  # - newman: run Postman/Newman contract tests against the running Compose stack
+
+  compose-smoke:
+    name: compose-smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Generate CI secrets and verify port policy
+        run: |
+          ./tools/setup.sh --ci
+          make check-ports
+
+      - name: Start core Compose stack and verify health and edge error envelope
+        run: |
+          make start
+          make ps
+          curl -sf http://127.0.0.1:8080/healthz | grep -qx ok
+          status=$(curl -s -o /tmp/edge-err.json -w '%{http_code}' -H 'X-Correlation-Id: ci-smoke-123' http://127.0.0.1:8080/api/v1/health)
+          test "$status" = "503"
+          python3 -c '
+          import json
+          d = json.load(open("/tmp/edge-err.json"))
+          assert d["success"] is False and d["data"] is None, d
+          assert d["error"]["code"] == "GATEWAY_UNAVAILABLE", d
+          assert d["error"]["category"] == "INFRASTRUCTURE", d
+          assert d["error"]["retryable"] is True, d
+          m = d["meta"]
+          assert m["version"] == "v1" and m["correlationId"] == "ci-smoke-123", m
+          assert m["requestId"] and m["timestamp"], m
+          '
+
+      - name: Verify non-root uid 10001 can read mounted secret (TEST-CMP-014)
+        run: |
+          docker compose -f deploy/compose/compose.yaml run --rm --no-deps \
+            --user 10001:10001 --entrypoint sh db-init \
+            -c 'test -r /run/secrets/pg_superuser_password'
+
+      - name: Save Compose logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose/compose.yaml --profile '*' logs --no-color > compose-logs.txt
+
+      - name: Upload Compose logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-logs
+          path: compose-logs.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Stop Compose stack
+        if: always()
+        run: make stop

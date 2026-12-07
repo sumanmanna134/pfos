@@ -24,8 +24,12 @@ work/**/code-draft/
 # Logs
 *.log
 
+# Test / IDE analysis caches
+.jqwik-database
+.sonar/
 # Temporary files
 .tmp/
 .temp/
+docs/
 graphify-out/
 

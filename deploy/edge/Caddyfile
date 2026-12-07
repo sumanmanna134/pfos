@@ -1,0 +1,51 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	request_body {
+		max_size 25MB
+	}
+
+	header {
+		Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; object-src 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	map {http.request.header.X-Correlation-Id} {corr_id} {
+		~^([A-Za-z0-9._:-]{1,128})$ "${1}"
+		default {http.request.uuid}
+	}
+
+	@health path /healthz
+	handle @health {
+		respond "ok" 200
+	}
+
+	@backend path /api/* /auth/*
+	handle @backend {
+		request_header -X-Forwarded-For
+		request_header -X-Forwarded-Proto
+		request_header -X-Forwarded-Host
+		request_header -X-Forwarded-Port
+		reverse_proxy gateway:8080
+	}
+
+	handle {
+		root * /srv/static
+		file_server
+	}
+
+	handle_errors {
+		header Content-Type "application/json"
+		@gateway_down expression `{err.status_code} == 502 || {err.status_code} == 503 || {err.status_code} == 504`
+		handle @gateway_down {
+			respond `{"success":false,"data":null,"error":{"code":"GATEWAY_UNAVAILABLE","category":"INFRASTRUCTURE","message":"Upstream service is temporarily unavailable","retryable":true},"meta":{"version":"v1","requestId":"{http.request.uuid}","correlationId":"{corr_id}","timestamp":"{time.now.rfc3339}"}}` 503
+		}
+		respond `{"success":false,"data":null,"error":{"code":"INTERNAL_SERVER_ERROR","category":"INTERNAL","message":"Unexpected edge error","retryable":false},"meta":{"version":"v1","requestId":"{http.request.uuid}","correlationId":"{corr_id}","timestamp":"{time.now.rfc3339}"}}` {err.status_code}
+	}
+}

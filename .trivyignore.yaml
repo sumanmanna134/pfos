@@ -1,0 +1,10 @@
+# Accepted-risk CVE exceptions for Trivy scans.
+# Every entry MUST include `id`, `expired_at`, and `statement` so no CVE stays hidden forever.
+# Example:
+# vulnerabilities:
+#   - id: CVE-2025-12345
+#     expired_at: 2027-01-31
+#     statement: Waiting for upstream Spring Boot patch; not reachable in our config.
+vulnerabilities: []
+misconfigurations: []
+secrets: []

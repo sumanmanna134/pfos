@@ -1,0 +1,13 @@
+ALTER ROLE identity_svc      WITH PASSWORD '${identity_svc_password}';
+ALTER ROLE identity_migrator WITH PASSWORD '${identity_migrator_password}';
+ALTER ROLE ledger_svc        WITH PASSWORD '${ledger_svc_password}';
+ALTER ROLE ledger_migrator   WITH PASSWORD '${ledger_migrator_password}';
+ALTER ROLE planning_svc      WITH PASSWORD '${planning_svc_password}';
+ALTER ROLE planning_migrator WITH PASSWORD '${planning_migrator_password}';
+ALTER ROLE insight_svc       WITH PASSWORD '${insight_svc_password}';
+ALTER ROLE insight_migrator  WITH PASSWORD '${insight_migrator_password}';
+ALTER ROLE document_svc      WITH PASSWORD '${document_svc_password}';
+ALTER ROLE document_migrator WITH PASSWORD '${document_migrator_password}';
+ALTER ROLE sync_svc          WITH PASSWORD '${sync_svc_password}';
+ALTER ROLE sync_migrator     WITH PASSWORD '${sync_migrator_password}';
+ALTER ROLE backup_svc        WITH PASSWORD '${backup_svc_password}';

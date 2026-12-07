@@ -16,7 +16,7 @@
 
     <groupId>com.pfos</groupId>
     <artifactId>pfos-parent</artifactId>
-    <version>1.0.0</version>
+    <version>1.2.0</version>
 
     <packaging>pom</packaging>
 
@@ -27,8 +27,10 @@
         <maven.compiler.release>25</maven.compiler.release>
 
         <spring-cloud.version>2026.0.0</spring-cloud.version>
-        <springdoc.version>3.1.1</springdoc.version>
+        <springdoc.version>3.2.1</springdoc.version>
         <archunit.version>1.5.1</archunit.version>
+        <jqwik.version>1.10.2</jqwik.version>
+        <versions-maven-plugin.version>2.25.3</versions-maven-plugin.version>
     </properties>
 
     <dependencyManagement>
@@ -55,6 +57,13 @@
                 <scope>test</scope>
             </dependency>
 
+            <dependency>
+                <groupId>net.jqwik</groupId>
+                <artifactId>jqwik</artifactId>
+                <version>${jqwik.version}</version>
+                <scope>test</scope>
+            </dependency>
+
         </dependencies>
     </dependencyManagement>
 
@@ -67,13 +76,18 @@
                     <artifactId>maven-site-plugin</artifactId>
                     <version>3.22.0</version>
                 </plugin>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>versions-maven-plugin</artifactId>
+                    <version>${versions-maven-plugin.version}</version>
+                </plugin>
             </plugins>
         </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
-                <version>3.6.3</version>
+                <version>3.7.0</version>
                 <executions>
                     <execution>
                         <id>enforce-build-rules</id>
@@ -91,11 +105,24 @@
                                 </requireJavaVersion>
                                 <requirePluginVersions/>
                                 <banDuplicatePomDependencyVersions/>
-                                <dependencyConvergence/>
+                                <!-- F3 fallback (TASK-PLAT-001 D4 / TASK-PLAT-002 §3):
+                                     1) Boot 4.2 opentelemetry (annotations:13.0) vs testcontainers (annotations:17.0.0)
+                                     2) Boot 4.2 pins Jackson 2.21.x and Jackson 3.1.8 BOMs while springdoc 3.2.1 (swagger-core 3.0.0) requests 2.22.x / 3.2.3 -->
+                                <requireUpperBoundDeps>
+                                    <excludes>
+                                        <exclude>com.fasterxml.jackson.core:jackson-annotations</exclude>
+                                        <exclude>com.fasterxml.jackson.core:jackson-databind</exclude>
+                                        <exclude>com.fasterxml.jackson.dataformat:jackson-dataformat-yaml</exclude>
+                                        <exclude>com.fasterxml.jackson.datatype:jackson-datatype-jsr310</exclude>
+                                        <exclude>tools.jackson.core:jackson-databind</exclude>
+                                        <exclude>tools.jackson.dataformat:jackson-dataformat-yaml</exclude>
+                                    </excludes>
+                                </requireUpperBoundDeps>
                                 <bannedDependencies>
                                     <excludes>
                                         <exclude>junit:junit</exclude>
-                                        <exclude>commons-logging:commons-logging</exclude>
+                                        <!-- Boot 4.2 / Spring 7.1 uses commons-logging 1.4.0 directly; ban legacy pre-bridge versions -->
+                                        <exclude>commons-logging:commons-logging:(,1.3)</exclude>
                                         <exclude>log4j:log4j</exclude>
                                         <exclude>javax.*:*</exclude>
                                     </excludes>
@@ -129,6 +156,9 @@
                                 </goals>
                                 <configuration>
                                     <rules>
+                                        <requireReleaseVersion>
+                                            <message>Project version must not be a SNAPSHOT on a release (qa -&gt; main) build.</message>
+                                        </requireReleaseVersion>
                                         <requireReleaseDeps>
                                             <failWhenParentIsSnapshot>true</failWhenParentIsSnapshot>
                                             <onlyWhenRelease>false</onlyWhenRelease>
