@@ -6,6 +6,10 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ci"
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action*"
 
   - package-ecosystem: "maven"
     directory: "/"
@@ -34,7 +38,7 @@ updates:
     commit-message:
       prefix: "build"
 
-  - package-ecosystem: "docker"
+  - package-ecosystem: "docker-compose"
     directory: "/deploy/compose"
     schedule:
       interval: "weekly"

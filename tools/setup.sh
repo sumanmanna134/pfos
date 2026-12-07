@@ -56,11 +56,17 @@ chmod 700 "$SECRETS_DIR"
 PG_SECRETS=(
   pg_superuser_password
   pg_identity_svc_password
+  pg_identity_migrator_password
   pg_ledger_svc_password
+  pg_ledger_migrator_password
   pg_planning_svc_password
+  pg_planning_migrator_password
   pg_insight_svc_password
+  pg_insight_migrator_password
   pg_document_svc_password
+  pg_document_migrator_password
   pg_sync_svc_password
+  pg_sync_migrator_password
   pg_backup_svc_password
 )
 

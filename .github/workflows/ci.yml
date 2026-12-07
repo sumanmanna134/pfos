@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [dev, qa, main]
   push:
-    branches: [main]
+    branches: [dev, qa, main]
   workflow_dispatch: {}
 
 permissions:
@@ -44,6 +44,7 @@ jobs:
   release-check:
     name: release-check
     runs-on: ubuntu-latest
+    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -83,7 +84,7 @@ jobs:
           java-version-file: .java-version
           cache: maven
 
-      - uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: java-kotlin
           build-mode: manual
@@ -112,6 +113,7 @@ jobs:
           scanners: misconfig,secret
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
           exit-code: "1"
 
       - name: Generate Trivy SARIF
@@ -134,8 +136,13 @@ jobs:
   images:
     name: images
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
 
       - name: Check for service Dockerfiles
         id: find
@@ -161,8 +168,11 @@ jobs:
       - if: steps.find.outputs.has_images == 'true'
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
 
-      - name: Build jars, build images locally, and scan (no push)
+      - name: Build jars, build images, scan, and optionally push on branch push
         if: steps.find.outputs.has_images == 'true'
+        env:
+          GHCR_ENABLED: ${{ vars.PFOS_GHCR_ENABLED }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           ./mvnw -B -f shared/finance-common/pom.xml install -DskipTests
@@ -170,14 +180,63 @@ jobs:
           if [ -x ./tools/docker/build-images.sh ]; then
             ./tools/docker/build-images.sh
           fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          OWNER_LOWER=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GHCR_ENABLED:-false}" = "true" ]; then
+            printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          fi
           for df in $(find services workers frontend -maxdepth 2 -name Dockerfile 2>/dev/null | sort); do
             svc="$(basename "$(dirname "$df")" | tr '[:upper:]' '[:lower:]')"
-            tag="pfos-${svc}:ci-scan"
-            if ! docker image inspect "$tag" >/dev/null 2>&1; then
-              docker buildx build --load -f "$df" -t "$tag" .
+            local_tag="pfos-${svc}:ci-scan"
+            if ! docker image inspect "$local_tag" >/dev/null 2>&1; then
+              docker buildx build --load -f "$df" -t "$local_tag" .
             fi
-            trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml "$tag"
+            trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml "$local_tag"
+            if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GHCR_ENABLED:-false}" = "true" ]; then
+              repo="ghcr.io/${OWNER_LOWER}/pfos-${svc}"
+              case "${GITHUB_REF_NAME}" in
+                dev)
+                  tags=("${repo}:dev-${SHORT_SHA}" "${repo}:dev-latest")
+                  ;;
+                qa)
+                  tags=("${repo}:qa-${SHORT_SHA}" "${repo}:qa-latest")
+                  ;;
+                main)
+                  RELEASE_TAG="$(git tag --points-at HEAD 'v[0-9]*' | head -n1 || true)"
+                  [ -n "$RELEASE_TAG" ] || { echo "::error::main push without a release tag (vX.Y.Z) on HEAD"; exit 1; }
+                  case "$RELEASE_TAG" in *SNAPSHOT*) echo "::error::SNAPSHOT tag"; exit 1;; esac
+                  if docker manifest inspect "${repo}:${RELEASE_TAG#v}" >/dev/null 2>&1; then
+                    echo "::error::${repo}:${RELEASE_TAG#v} already exists (tags are immutable)"; exit 1
+                  fi
+                  tags=("${repo}:${RELEASE_TAG#v}" "${repo}:${SHORT_SHA}")
+                  ;;
+                *)
+                  tags=()
+                  ;;
+              esac
+              for t in "${tags[@]}"; do
+                docker tag "$local_tag" "$t"
+                docker push "$t"
+              done
+            fi
           done
+
+  promotion-path:
+    name: promotion-path
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Allow only dev->qa and qa->main promotion PRs
+        run: |
+          case "${{ github.base_ref }}:${{ github.head_ref }}" in
+            qa:dev|main:qa) echo "ok" ;;
+            qa:*|main:*) echo "::error::PRs into ${{ github.base_ref }} must come from the previous stage"; exit 1 ;;
+            *) echo "ok (not a promotion branch)" ;;
+          esac
+
+  # Future gates (added in TASK-AUTH-001 and TASK-AUTH-003):
+  # - openapi-drift: compare generated OpenAPI specs against docs/openapi/
+  # - newman: run Postman/Newman contract tests against the running Compose stack
 
   compose-smoke:
     name: compose-smoke
@@ -190,11 +249,24 @@ jobs:
           ./tools/setup.sh --ci
           make check-ports
 
-      - name: Start core Compose stack and verify health
+      - name: Start core Compose stack and verify health and edge error envelope
         run: |
           make start
           make ps
           curl -sf http://127.0.0.1:8080/healthz | grep -qx ok
+          status=$(curl -s -o /tmp/edge-err.json -w '%{http_code}' -H 'X-Correlation-Id: ci-smoke-123' http://127.0.0.1:8080/api/v1/health)
+          test "$status" = "503"
+          python3 -c '
+          import json
+          d = json.load(open("/tmp/edge-err.json"))
+          assert d["success"] is False and d["data"] is None, d
+          assert d["error"]["code"] == "GATEWAY_UNAVAILABLE", d
+          assert d["error"]["category"] == "INFRASTRUCTURE", d
+          assert d["error"]["retryable"] is True, d
+          m = d["meta"]
+          assert m["version"] == "v1" and m["correlationId"] == "ci-smoke-123", m
+          assert m["requestId"] and m["timestamp"], m
+          '
 
       - name: Verify non-root uid 10001 can read mounted secret (TEST-CMP-014)
         run: |

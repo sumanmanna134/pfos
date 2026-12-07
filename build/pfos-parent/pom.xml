@@ -16,7 +16,7 @@
 
     <groupId>com.pfos</groupId>
     <artifactId>pfos-parent</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
 
     <packaging>pom</packaging>
 
@@ -107,13 +107,15 @@
                                 <banDuplicatePomDependencyVersions/>
                                 <!-- F3 fallback (TASK-PLAT-001 D4 / TASK-PLAT-002 §3):
                                      1) Boot 4.2 opentelemetry (annotations:13.0) vs testcontainers (annotations:17.0.0)
-                                     2) Boot 4.2 pins Jackson 2 BOM at 2.21.8/2.21 for Jackson 3 compatibility while springdoc 3.1.1 (swagger-core-jakarta) requests 2.22.x -->
+                                     2) Boot 4.2 pins Jackson 2.21.x and Jackson 3.1.8 BOMs while springdoc 3.2.1 (swagger-core 3.0.0) requests 2.22.x / 3.2.3 -->
                                 <requireUpperBoundDeps>
                                     <excludes>
                                         <exclude>com.fasterxml.jackson.core:jackson-annotations</exclude>
                                         <exclude>com.fasterxml.jackson.core:jackson-databind</exclude>
                                         <exclude>com.fasterxml.jackson.dataformat:jackson-dataformat-yaml</exclude>
                                         <exclude>com.fasterxml.jackson.datatype:jackson-datatype-jsr310</exclude>
+                                        <exclude>tools.jackson.core:jackson-databind</exclude>
+                                        <exclude>tools.jackson.dataformat:jackson-dataformat-yaml</exclude>
                                     </excludes>
                                 </requireUpperBoundDeps>
                                 <bannedDependencies>
@@ -154,6 +156,9 @@
                                 </goals>
                                 <configuration>
                                     <rules>
+                                        <requireReleaseVersion>
+                                            <message>Project version must not be a SNAPSHOT on a release (qa -&gt; main) build.</message>
+                                        </requireReleaseVersion>
                                         <requireReleaseDeps>
                                             <failWhenParentIsSnapshot>true</failWhenParentIsSnapshot>
                                             <onlyWhenRelease>false</onlyWhenRelease>
