@@ -13,7 +13,7 @@ Throwaway `spike/` reactor (`spike-webmvc` + `spike-gateway`) executed with `mvn
 - **Verified (`spike-gateway`):** `GatewaySpikeTest` started Spring Cloud `2026.0.0` (`spring-cloud-starter-gateway-server-webflux`) and registered route (`Tests run: 1, Failures: 0, Errors: 0, Skipped: 0`).
 - **Spike total time (with Maven Central + Docker image pull):** `1m 45s` (`BUILD SUCCESS`).
 
-## 2. Pinned Versions (matches `build/pfos-parent/pom.xml` & `.pre-commit-config.yaml`)
+## 2. Pinned Versions (matches `../../build/pfos-parent/pom.xml` & `.pre-commit-config.yaml`)
 
 | Component | Property / Coordinates | Pinned Version |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Throwaway `spike/` reactor (`spike-webmvc` + `spike-gateway`) executed with `mvn
 | Maven Wrapper | `wrapperVersion` / `distributionUrl` | `3.3.4` / Maven `3.9.16` |
 | Maven Enforcer Plugin | `org.apache.maven.plugins:maven-enforcer-plugin` | `3.6.3` |
 | Maven Site Plugin | `org.apache.maven.plugins:maven-site-plugin` | `3.22.0` |
-| gitleaks pre-commit | `.pre-commit-config.yaml` (`rev`) | `v8.30.0` |
+| gitleaks pre-commit | `../../.pre-commit-config.yaml` (`rev`) | `v8.30.0` |
 
 ## 3. Acceptance & Negative Tests (§7)
 
@@ -47,6 +47,6 @@ Throwaway `spike/` reactor (`spike-webmvc` + `spike-gateway`) executed with `mvn
 - **TEST-PLAT-007 (isolated module build):**
   - `Verified:` `./mvnw -B -pl build/canary -am verify` -> `BUILD SUCCESS` (`1.200 s`, `Tests run: 3, Failures: 0, Errors: 0, Skipped: 0`).
 - **TEST-PLAT-008 (versions match):**
-  - `Verified:` Properties in `build/pfos-parent/pom.xml` and `.pre-commit-config.yaml` match Section 2 above.
+  - `Verified:` Properties in `../../build/pfos-parent/pom.xml` and `.pre-commit-config.yaml` match Section 2 above.
 - **Additional check:**
   - `Verified:` `./mvnw -B -Prelease-check validate` -> `BUILD SUCCESS` (`0.252 s`, `RequireReleaseDeps passed`).

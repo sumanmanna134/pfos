@@ -30,6 +30,6 @@ work/**/code-draft/
 # Temporary files
 .tmp/
 .temp/
-docs/
+docs/work
 graphify-out/
 
