@@ -7,6 +7,7 @@ endif
 
 COMPOSE_FILE := deploy/compose/compose.yaml
 COMPOSE := docker compose -f $(COMPOSE_FILE)
+COMMON_RELEASE_VERSION := $(shell sed -n 's:.*<finance-common\.release\.version>\(.*\)</finance-common\.release\.version>.*:\1:p' build/pfos-parent/pom.xml | head -n1 | tr -d '[:space:]')
 
 ifndef JAVA_HOME
 DETECTED_JAVA_25 := $(shell /usr/libexec/java_home -v 25 2>/dev/null)
@@ -19,7 +20,7 @@ setup:
 	./tools/setup.sh
 
 build:
-	./mvnw -B -f shared/finance-common/pom.xml install -DskipTests
+	./tools/install-common.sh $(COMMON_RELEASE_VERSION)
 	@if [ -x ./tools/docker/build-images.sh ]; then ./tools/docker/build-images.sh; else echo "No service Dockerfiles to build yet (TASK-PLAT-002.1/AUTH-001)."; fi
 
 start:
@@ -44,6 +45,7 @@ logs:
 	fi
 
 test:
+	./tools/install-common.sh $(COMMON_RELEASE_VERSION)
 	./mvnw -B verify
 
 check-ports:

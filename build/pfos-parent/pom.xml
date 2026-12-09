@@ -16,7 +16,7 @@
 
     <groupId>com.pfos</groupId>
     <artifactId>pfos-parent</artifactId>
-    <version>1.2.0</version>
+    <version>1.2.1</version>
 
     <packaging>pom</packaging>
 
@@ -25,6 +25,7 @@
     <properties>
         <java.version>25</java.version>
         <maven.compiler.release>25</maven.compiler.release>
+        <finance-common.release.version>1.0.0</finance-common.release.version>
 
         <spring-cloud.version>2026.0.0</spring-cloud.version>
         <springdoc.version>3.2.1</springdoc.version>
