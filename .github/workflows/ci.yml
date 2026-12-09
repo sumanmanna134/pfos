@@ -159,13 +159,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check for service Dockerfiles
+      - name: Check for service images to build
         id: find
         run: |
-          FILES=$(find services workers frontend -maxdepth 2 -name Dockerfile 2>/dev/null | sort || true)
-          if [ -z "$FILES" ]; then
+          DOCKERFILES=$(find services workers frontend -maxdepth 2 -name Dockerfile 2>/dev/null | sort || true)
+          JAVA_SERVICES=$(find services -maxdepth 2 -name pom.xml 2>/dev/null | sort || true)
+          if [ -z "$DOCKERFILES" ] && [ -z "$JAVA_SERVICES" ]; then
             echo "has_images=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No service Dockerfiles found under services/, workers/, or frontend/ yet — skipping image build and scan."
+            echo "::notice::No service Dockerfiles or Java service modules found under services/, workers/, or frontend/ yet — skipping image build and scan."
           else
             echo "has_images=true" >> "$GITHUB_OUTPUT"
           fi
@@ -193,7 +194,7 @@ jobs:
           ./tools/install-common.sh
           ./mvnw -B package -DskipTests
           if [ -x ./tools/docker/build-images.sh ]; then
-            ./tools/docker/build-images.sh
+            IMAGE_TAG=ci-scan ./tools/docker/build-images.sh ci-scan
           fi
           SHORT_SHA="${GITHUB_SHA::7}"
           OWNER_LOWER=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
@@ -206,6 +207,10 @@ jobs:
             if ! docker image inspect "$local_tag" >/dev/null 2>&1; then
               docker buildx build --load -f "$df" -t "$local_tag" .
             fi
+          done
+          for local_tag in $(docker image ls --format '{{.Repository}}:{{.Tag}}' 'pfos-*:ci-scan' | sort -u); do
+            svc="${local_tag#pfos-}"
+            svc="${svc%:ci-scan}"
             trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml "$local_tag"
             if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GHCR_ENABLED:-false}" = "true" ]; then
               repo="ghcr.io/${OWNER_LOWER}/pfos-${svc}"

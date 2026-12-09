@@ -44,3 +44,10 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ops"
+
+  - package-ecosystem: "docker"
+    directory: "/deploy/docker"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ops"

@@ -71,6 +71,20 @@ x-pfos-hardening: &pfos-hardening
       max-size: "10m"
       max-file: "3"
 
+x-pfos-java: &pfos-java
+  <<: *pfos-hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  mem_limit: ${JAVA_SVC_MEM_LIMIT:-384m}
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${MANAGEMENT_PORT:-8081}/actuator/health >/dev/null || exit 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 10
+    start_period: 25s
+
 services:
   postgres:
     <<: *pfos-hardening
