@@ -20,12 +20,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
 
+      # cache: maven hashes **/pom.xml, which includes finance-common.release.version in build/pfos-parent/pom.xml
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version-file: .java-version
           cache: maven
+
+      - name: Install pinned finance-common release from git tag
+        run: ./tools/install-common.sh
 
       - name: Verify build and tests
         run: ./mvnw -B verify
@@ -47,12 +53,17 @@ jobs:
     if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version-file: .java-version
           cache: maven
+
+      - name: Install pinned finance-common release from git tag
+        run: ./tools/install-common.sh
 
       - name: Enforce no SNAPSHOT dependencies
         run: ./mvnw -B -Prelease-check validate
@@ -77,6 +88,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -89,8 +102,10 @@ jobs:
           languages: java-kotlin
           build-mode: manual
 
-      - name: Compile Java sources for CodeQL
-        run: ./mvnw -B -DskipTests compile
+      - name: Install pinned finance-common release and compile Java sources for CodeQL
+        run: |
+          ./tools/install-common.sh
+          ./mvnw -B -DskipTests compile
 
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
@@ -175,7 +190,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          ./mvnw -B -f shared/finance-common/pom.xml install -DskipTests
+          ./tools/install-common.sh
           ./mvnw -B package -DskipTests
           if [ -x ./tools/docker/build-images.sh ]; then
             ./tools/docker/build-images.sh
