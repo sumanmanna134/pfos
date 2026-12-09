@@ -1,0 +1,25 @@
+.git
+.github
+deploy/secrets
+.env
+.env.*
+**/*.key
+**/*.age
+docs
+work
+graphify-out
+.idea
+.vscode
+.sonar
+.tmp
+.temp
+**/node_modules
+
+# Keep only runnable jars under target/ (drop classes, sources, reports, plain/original jars)
+**/target/*
+!**/target/*.jar
+**/target/*-sources.jar
+**/target/*-javadoc.jar
+**/target/*-tests.jar
+**/target/*plain.jar
+**/target/*.jar.original
