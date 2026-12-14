@@ -163,7 +163,7 @@ services:
 
   valkey:
     <<: *pfos-hardening
-    image: valkey/valkey:8@sha256:834e588e42f3fbed0a43899ce655e5426b5315752170c8f9d80056ec6b3f0c5f
+    image: valkey/valkey:9@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
     profiles: ["core"]
     restart: unless-stopped
     mem_limit: ${VALKEY_MEM_LIMIT:-128m}
