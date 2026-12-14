@@ -15,7 +15,9 @@ LABEL org.opencontainers.image.title="pfos-${SERVICE_NAME}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.source="https://github.com/sumanmanna134/pfos"
 
-RUN addgroup -g 10001 -S pfos && adduser -u 10001 -S -G pfos -h /app pfos
+RUN apk upgrade --no-cache \
+  && addgroup -g 10001 -S pfos \
+  && adduser -u 10001 -S -G pfos -h /app pfos
 WORKDIR /app
 
 COPY --from=extractor --chown=10001:10001 /work/extracted/dependencies/ ./
