@@ -44,6 +44,13 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ops"
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "valkey/valkey"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "rabbitmq"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "docker"
     directory: "/deploy/docker"
@@ -51,3 +58,6 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ops"
+    ignore:
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]

@@ -563,17 +563,11 @@ def run_setup_script(root: Path, bash_bin: str, env: dict[str, str], ci_mode: bo
 
 
 def install_released_common(root: Path, version: str, env: dict[str, str]) -> None:
-    """Install released finance-common tag into ~/.m2 if missing (native across all OSes)."""
+    """Install released finance-common tag into ~/.m2 if missing or marker-mismatched."""
     if "SNAPSHOT" in version:
         raise BootstrapError(
             f"Refusing to install SNAPSHOT version '{version}'; services require a released tag."
         )
-
-    repo_local = Path(env.get("MAVEN_REPO_LOCAL") or (Path.home() / ".m2" / "repository"))
-    core_jar = repo_local / "com" / "pfos" / "finance-common-core" / version / f"finance-common-core-{version}.jar"
-    if core_jar.is_file():
-        print(f"  OK  finance-common {version} already installed in {repo_local}")
-        return
 
     tag = f"finance-common-v{version}"
     ref_check = subprocess.run(
@@ -598,7 +592,22 @@ def install_released_common(root: Path, version: str, env: dict[str, str]) -> No
     if ref_check.returncode != 0:
         raise BootstrapError(f"Git release tag '{tag}' not found locally or on origin.")
 
-    print(f"  Installing com.pfos:finance-common:{version} from tag {tag}...")
+    tag_sha = ref_check.stdout.strip()
+    repo_local = Path(env.get("MAVEN_REPO_LOCAL") or (Path.home() / ".m2" / "repository"))
+    pfos_dir = repo_local / "com" / "pfos"
+    jars = (
+        pfos_dir / "finance-common-core" / version / f"finance-common-core-{version}.jar",
+        pfos_dir / "finance-common-spring-boot-starter" / version / f"finance-common-spring-boot-starter-{version}.jar",
+        pfos_dir / "finance-common-test" / version / f"finance-common-test-{version}.jar",
+    )
+    marker_file = pfos_dir / f".finance-common-{version}.tag-sha"
+    marker_sha = marker_file.read_text(encoding="utf-8").strip() if marker_file.is_file() else ""
+
+    if all(j.is_file() for j in jars) and marker_sha == tag_sha:
+        print(f"  OK  finance-common {version} ({tag_sha[:12]}) already installed in {repo_local}")
+        return
+
+    print(f"  Installing com.pfos:finance-common:{version} from tag {tag} ({tag_sha[:12]})...")
     with tempfile.TemporaryDirectory() as worktree_dir:
         wt_path = Path(worktree_dir)
         run_cmd(["git", "-C", str(root), "worktree", "add", "--detach", str(wt_path), f"refs/tags/{tag}"], cwd=root)
@@ -612,6 +621,9 @@ def install_released_common(root: Path, version: str, env: dict[str, str]) -> No
                 capture_output=True,
                 check=False,
             )
+
+    pfos_dir.mkdir(parents=True, exist_ok=True)
+    marker_file.write_text(f"{tag_sha}\n", encoding="utf-8")
 
 
 def find_service_jar(service_dir: Path) -> Path | None:
@@ -885,6 +897,9 @@ def handle_up(root: Path, args: argparse.Namespace) -> int:
 
     print_step(5, total_steps, "Building and verifying Maven modules")
     mvn_args = (["-o"] if args.offline else []) + (["package", "-DskipTests"] if args.skip_tests else ["verify"])
+    if not args.skip_tests:
+        common_args = (["-o"] if args.offline else []) + ["-f", "shared/finance-common/pom.xml", "verify"]
+        run_cmd(mvnw_cmd(root, *common_args), cwd=root, env=env)
     run_cmd(mvnw_cmd(root, *mvn_args), cwd=root, env=env)
 
     print_step(6, total_steps, f"Building service Docker images (tag: {pfos_version})")
