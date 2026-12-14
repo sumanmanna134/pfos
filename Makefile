@@ -21,7 +21,8 @@ setup:
 
 build:
 	./tools/install-common.sh $(COMMON_RELEASE_VERSION)
-	@if [ -x ./tools/docker/build-images.sh ]; then ./tools/docker/build-images.sh; else echo "No service Dockerfiles to build yet (TASK-PLAT-002.1/AUTH-001)."; fi
+	./mvnw -B package -DskipTests
+	@if [ -x ./tools/docker/build-images.sh ]; then ./tools/docker/build-images.sh "$(or $(PFOS_VERSION),0.1.0-dev)"; else echo "No service Dockerfiles to build yet (TASK-PLAT-002.1/AUTH-001)."; fi
 
 start:
 	$(COMPOSE) up -d --wait

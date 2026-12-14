@@ -231,3 +231,22 @@ services:
       timeout: 5s
       retries: 10
       start_period: 5s
+
+  identity:
+    <<: *pfos-java
+    image: pfos-identity-service:${PFOS_VERSION:-0.1.0-dev}
+    profiles: ["core"]
+    networks:
+      - app
+      - data
+    mem_limit: ${IDENTITY_MEM_LIMIT:-384m}
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: pfos
+    secrets:
+      - pg_identity_svc_password
+      - pg_identity_migrator_password
