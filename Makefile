@@ -56,12 +56,14 @@ logs:
 
 test:
 	./tools/install-common.sh $(COMMON_RELEASE_VERSION)
+	./mvnw -B -f shared/finance-common/pom.xml verify
 	./mvnw -B verify
 
 check-ports:
 	./tools/check-ports.sh
 
 clean:
+	./mvnw -B -f shared/finance-common/pom.xml clean
 	./mvnw -B clean
 	$(COMPOSE_ALL) --profile '*' rm -sf
 	docker image prune -f >/dev/null 2>&1 || true

@@ -172,25 +172,33 @@ Verify you see `BUILD SUCCESS` with `0` failures/errors/skips across all reactor
 
 ### Common Maven Commands
 ```bash
-# Full build, unit tests, ArchUnit rules, and Testcontainers ITs
-./mvnw -B verify
+# Full build and verification (shared library + services)
+make test
 
-# Offline build & tests (once ~/.m2 is populated)
+# Offline build (once ~/.m2 is populated)
+./mvnw -B -f shared/finance-common/pom.xml -o verify
 ./mvnw -B -o verify
 
 # Build and test a single module + its dependencies
-./mvnw -B -pl shared/finance-common/finance-common-core -am verify
+./mvnw -B -pl services/identity-service -am verify
 
-# Install shared/finance-common locally without running tests
+# Install shared/finance-common tag + build jars & service Docker images
 make build
 
-# Run release-gate rules (used on main PRs; fails if any -SNAPSHOT is present)
+# Run service release-gate rules (used on qa -> main PRs; fails if any service is -SNAPSHOT)
 ./mvnw -B -Prelease-check validate
 
-# Install pinned released finance-common tag into ~/.m2 (when consuming released tags from PPO-24 onward)
-# ./tools/install-common.sh
+# Validate shared/finance-common itself when cutting a finance-common release tag
+./mvnw -B -f shared/finance-common/pom.xml -Prelease-common validate
+
+# Install pinned released finance-common tag into ~/.m2 (verifies .tag-sha marker)
+./tools/install-common.sh
 ```
 *(When running `./mvnw` outside `Makefile` on macOS with another default JDK, make sure `JAVA_HOME=$(/usr/libexec/java_home -v 25)` is exported.)*
+
+### ADR-016 Addendum — Two Release Lines & `install-from-tag` (`PPO-35` / `PLAT-007`)
+- **Reactor split:** Root `pom.xml` aggregates `build/pfos-parent` + `services/*` only; `shared/finance-common` builds on its own lifecycle (`common-verify` CI job on every PR, `release-common` profile/gate on library release PRs). This allows `qa -> main` service releases (`release-check`) to pass cleanly while `finance-common` develops at `1.0.1-SNAPSHOT` on `dev`/`qa`.
+- **Tamper-resistant tag installs:** `tools/install-common.sh` (and `tools/bootstrap.py`) resolves the exact commit SHA of `finance-common-v<version>`, verifies all three artifacts (`finance-common-core`, `finance-common-spring-boot-starter`, `finance-common-test`) exist in `~/.m2/repository`, and only skips reinstallation when `~/.m2/repository/com/pfos/.finance-common-<version>.tag-sha` matches the tag commit SHA.
 
 ### Enforced Coding & Architecture Rules
 Every build enforces these rules automatically via `build/pfos-parent/pom.xml` (Maven Enforcer) and ArchUnit (`CoreArchitectureTest`, `GeneralCodingRulesTest`, `FinanceArchRules`):

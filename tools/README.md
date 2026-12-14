@@ -88,7 +88,7 @@ Utilities for setting up a local PFOS environment, installing shared artifacts, 
 - **What it does:**
   - Reads `<finance-common.release.version>` from `build/pfos-parent/pom.xml` (or accepts an explicit version argument).
   - Refuses `-SNAPSHOT` versions so `services/*` always compile against an immutable Git release tag (`finance-common-v<version>`).
-  - If `finance-common-core-<version>.jar` is not already in `~/.m2/repository`, creates a temporary detached Git worktree at `refs/tags/finance-common-v<version>`, installs `pfos-parent` and `shared/finance-common`, and removes the temporary worktree.
+  - Resolves `refs/tags/finance-common-v<version>^{commit}` and verifies all three artifacts (`finance-common-core`, `finance-common-spring-boot-starter`, `finance-common-test`) plus `~/.m2/repository/com/pfos/.finance-common-<version>.tag-sha`. If any artifact or marker is missing or mismatched, it reinstalls from a temporary detached Git worktree at the tag and writes the `.tag-sha` marker.
 - **When to run:** Automatically invoked by `make build`, `make test`, CI jobs, and `tools/bootstrap.py`. Run manually only if you cleared `~/.m2` and want to run bare `./mvnw` directly on a single service.
 - **How to run:**
   ```bash

@@ -22,20 +22,34 @@ case "$VERSION" in
     ;;
 esac
 
-CORE_JAR="$REPO_LOCAL/com/pfos/finance-common-core/${VERSION}/finance-common-core-${VERSION}.jar"
-if [ -f "$CORE_JAR" ]; then
-  echo "finance-common ${VERSION} already installed in ${REPO_LOCAL} (no-op)."
-  exit 0
-fi
-
 TAG="finance-common-v${VERSION}"
 if ! git -C "$ROOT_DIR" rev-parse --verify "refs/tags/${TAG}^{commit}" >/dev/null 2>&1; then
   git -C "$ROOT_DIR" fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}" >/dev/null 2>&1 || true
 fi
 
-if ! git -C "$ROOT_DIR" rev-parse --verify "refs/tags/${TAG}^{commit}" >/dev/null 2>&1; then
+if ! TAG_SHA="$(git -C "$ROOT_DIR" rev-parse --verify "refs/tags/${TAG}^{commit}" 2>/dev/null)"; then
   echo "ERROR: Git release tag '${TAG}' not found locally or on origin. Cannot install finance-common ${VERSION}." >&2
   exit 1
+fi
+
+PFOS_M2_DIR="$REPO_LOCAL/com/pfos"
+CORE_JAR="$PFOS_M2_DIR/finance-common-core/${VERSION}/finance-common-core-${VERSION}.jar"
+STARTER_JAR="$PFOS_M2_DIR/finance-common-spring-boot-starter/${VERSION}/finance-common-spring-boot-starter-${VERSION}.jar"
+TEST_JAR="$PFOS_M2_DIR/finance-common-test/${VERSION}/finance-common-test-${VERSION}.jar"
+MARKER_FILE="$PFOS_M2_DIR/.finance-common-${VERSION}.tag-sha"
+
+MARKER_SHA=""
+if [ -f "$MARKER_FILE" ]; then
+  MARKER_SHA="$(tr -d '[:space:]' < "$MARKER_FILE")"
+fi
+
+if [ -f "$CORE_JAR" ] && [ -f "$STARTER_JAR" ] && [ -f "$TEST_JAR" ] && [ "$MARKER_SHA" = "$TAG_SHA" ]; then
+  echo "finance-common ${VERSION} (${TAG_SHA:0:12}) already installed in ${REPO_LOCAL} (no-op)."
+  exit 0
+fi
+
+if [ -f "$CORE_JAR" ] && [ "$MARKER_SHA" != "$TAG_SHA" ]; then
+  echo "Detected missing or mismatched tag-sha marker for finance-common ${VERSION}; reinstalling from ${TAG} (${TAG_SHA:0:12})..."
 fi
 
 if [ -z "${JAVA_HOME:-}" ] || ! "$JAVA_HOME/bin/java" -version 2>&1 | grep -q '"25\.'; then
@@ -69,4 +83,7 @@ git -C "$ROOT_DIR" worktree add --detach "$WORKTREE_DIR" "refs/tags/${TAG}" >/de
   ./mvnw -B -f shared/finance-common/pom.xml install -DskipTests -Dmaven.repo.local="$REPO_LOCAL"
 )
 
-echo "Installed finance-common ${VERSION} into ${REPO_LOCAL}."
+mkdir -p "$PFOS_M2_DIR"
+printf '%s\n' "$TAG_SHA" > "$MARKER_FILE"
+
+echo "Installed finance-common ${VERSION} (${TAG_SHA:0:12}) into ${REPO_LOCAL}."
