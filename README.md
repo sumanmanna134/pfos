@@ -27,6 +27,17 @@ Monorepo for Personal Finance OS.
 ./mvnw -B -Prelease-check validate
 ```
 
+## Sonar Setup
+create  `.env.sonar` in root directory
+after UI setup, use username (admin)/password(admin) default credentials, and generate password using `make pass KEY=SONAR_PASSWORD LENGTH=12`, it will set in .env file, use this password in ui.
+in sonar UI, create project, `pfos` and create sonar token. and paste 
+
+```
+SONAR_HOST_URL=http://127.0.0.1:9000
+SONAR_TOKEN= GENERATED_TOKEN
+SONAR_PROJECT_KEY=pfos
+```
+
 > **Note:** The first build requires internet access to Maven Central. Subsequent builds work offline with `-o`. Always use `./mvnw` rather than a globally installed Maven 4.x.
 
 ## Repository Layout

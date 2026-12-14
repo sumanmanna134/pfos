@@ -1,0 +1,36 @@
+# Local developer SonarQube server ONLY (never passed to check-ports.sh / CI).
+# Usage: python3 tools/bootstrap.py up
+#    or: docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.sonar.yaml up -d --wait
+services:
+  sonarqube:
+    image: sonarqube:community@sha256:94ee8e7807f7eabc591eb00000a71d6d4e13327e631a3af0cd9b8abe2d3d6be6
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    mem_limit: ${SONAR_MEM_LIMIT:-2048m}
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - pfos_sonarqube_data:/opt/sonarqube/data
+      - pfos_sonarqube_extensions:/opt/sonarqube/extensions
+      - pfos_sonarqube_logs:/opt/sonarqube/logs
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "(curl -fsS http://127.0.0.1:9000/api/system/status 2>/dev/null || wget -qO- http://127.0.0.1:9000/api/system/status) | grep -q '\"status\":\"UP\"'"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  pfos_sonarqube_data:
+  pfos_sonarqube_extensions:
+  pfos_sonarqube_logs:
