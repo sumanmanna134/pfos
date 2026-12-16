@@ -24,6 +24,7 @@ import re
 import secrets
 import shutil
 import site
+import socket
 import string
 import subprocess
 import sys
@@ -637,8 +638,55 @@ def find_service_jar(service_dir: Path) -> Path | None:
     return jars[0] if jars else None
 
 
-def build_service_images(root: Path, tag: str, env: dict[str, str]) -> None:
-    """Build Docker images for every services/* module cleanly across OSes."""
+def discover_maven_services(root: Path) -> list[Path]:
+    services_root = root / "services"
+    if not services_root.is_dir():
+        return []
+    return [
+        d for d in sorted(services_root.iterdir())
+        if d.is_dir() and (d / "pom.xml").is_file()
+    ]
+
+
+def compose_service_name(svc_dir: Path) -> str:
+    """Map Maven module directory (e.g. identity-service) to Compose service name (identity)."""
+    return svc_dir.name.removesuffix("-service")
+
+
+def resolve_requested_services(root: Path, raw_names: list[str]) -> tuple[list[Path], list[str]]:
+    """Split requested names into discovered Maven service dirs and Compose targets (deduped)."""
+    svc_dirs = discover_maven_services(root)
+    by_dir = {d.name: d for d in svc_dirs}
+    by_compose = {compose_service_name(d): d for d in svc_dirs}
+
+    maven_dirs: list[Path] = []
+    compose_targets: list[str] = []
+    seen_dirs: set[Path] = set()
+    seen_targets: set[str] = set()
+
+    for name in raw_names:
+        matched = by_dir.get(name) or by_compose.get(name)
+        if matched is not None:
+            if matched not in seen_dirs:
+                seen_dirs.add(matched)
+                maven_dirs.append(matched)
+            c_name = compose_service_name(matched)
+        else:
+            c_name = name
+        if c_name not in seen_targets:
+            seen_targets.add(c_name)
+            compose_targets.append(c_name)
+
+    return maven_dirs, compose_targets
+
+
+def build_service_images(
+    root: Path,
+    tag: str,
+    env: dict[str, str],
+    only_services: set[str] | None = None,
+) -> None:
+    """Build Docker images for services/* modules cleanly across OSes."""
     dockerfile = root / "deploy" / "docker" / "java-service.Dockerfile"
     if not dockerfile.is_file():
         raise BootstrapError(f"Missing shared Dockerfile: {dockerfile}")
@@ -652,14 +700,14 @@ def build_service_images(root: Path, tag: str, env: dict[str, str]) -> None:
     )
     vcs_ref = rev.stdout.strip() if rev.returncode == 0 and rev.stdout.strip() else "unknown"
 
-    services_root = root / "services"
-    if not services_root.is_dir():
-        print("  No services/ directory found — skipping image build.")
+    svc_dirs = discover_maven_services(root)
+    if not svc_dirs:
+        print("  No services/ modules found — skipping image build.")
         return
 
     built = 0
-    for svc_dir in sorted(services_root.iterdir()):
-        if not svc_dir.is_dir() or not (svc_dir / "pom.xml").is_file():
+    for svc_dir in svc_dirs:
+        if only_services is not None and svc_dir.name not in only_services:
             continue
         jar_path = find_service_jar(svc_dir)
         if jar_path is None:
@@ -689,7 +737,7 @@ def build_service_images(root: Path, tag: str, env: dict[str, str]) -> None:
         built += 1
 
     if built == 0:
-        print("  No Java service jars found under services/*/target — nothing built.")
+        print("  No matching Java service jars found under services/*/target — nothing built.")
 
 
 def check_ports(root: Path, expected_bind: str, expected_port: str, env: dict[str, str]) -> None:
@@ -755,11 +803,12 @@ def require_docker_daemon() -> None:
         raise BootstrapError("\n".join(f"- {err}" for err in docker_errors))
 
 
-def handle_pass(root: Path, action: str | None, key: str | None, length: int) -> int:
-    if action != "generate" or not key:
+def handle_pass(root: Path, targets: list[str], length: int) -> int:
+    if len(targets) != 2 or targets[0] != "generate" or not targets[1]:
         raise BootstrapError(
             'Usage: python3 tools/bootstrap.py pass generate "<ENV_KEY>" --length 12'
         )
+    key = targets[1]
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
         raise BootstrapError(
             f"Invalid env variable name '{key}'. Use letters, digits, and underscores (starting with a letter or '_')."
@@ -856,19 +905,12 @@ def handle_destroy(root: Path, yes: bool, purge_secrets: bool) -> int:
     return 0
 
 
-def handle_up(root: Path, args: argparse.Namespace) -> int:
-    total_steps = 1 if args.check_only else (7 if args.no_start else 8)
-    auto_install = (not args.check_only and not args.no_install) or args.install_tools
+def prepare_workspace(root: Path, args: argparse.Namespace, total_steps: int) -> dict[str, str]:
+    """Run shared prerequisite, git-hook, secret generation, and common-module install steps."""
+    auto_install = (not args.no_install) or args.install_tools
 
     print_step(1, total_steps, f"Checking developer prerequisites ({os_name()})")
     env, has_pre_commit, bash_bin = check_prerequisites(root, install_tools=auto_install)
-
-    if args.check_only:
-        env_present = (root / ".env").is_file()
-        secrets_present = (root / "deploy" / "secrets").is_dir()
-        print(f"  INFO .env present: {env_present}, deploy/secrets present: {secrets_present}")
-        print("\nPreflight passed.")
-        return 0
 
     print_step(2, total_steps, "Configuring pre-commit secret scanning")
     if args.skip_hooks:
@@ -883,55 +925,233 @@ def handle_up(root: Path, args: argparse.Namespace) -> int:
     print_step(3, total_steps, "Generating local secrets, RabbitMQ definitions, and .env")
     assert bash_bin is not None
     run_setup_script(root, bash_bin, env, ci_mode=args.ci)
-
-    dotenv = load_dotenv(root / ".env")
-    for key, value in dotenv.items():
+    for key, value in load_dotenv(root / ".env").items():
         env.setdefault(key, value)
-    pfos_version = env.get("PFOS_VERSION", "0.1.0-dev")
-    edge_bind = env.get("EDGE_BIND", "127.0.0.1")
-    edge_port = env.get("EDGE_PORT", "8080")
 
     print_step(4, total_steps, "Installing released finance-common into ~/.m2")
     common_version = read_common_release_version(root)
     install_released_common(root, common_version, env)
+    return env
+
+
+def next_free_port(preferred: int, reserved: set[int]) -> int:
+    """Return `preferred` if unbound on 127.0.0.1 and unreserved, else next free port."""
+    port = preferred
+    while port < 65535:
+        if port not in reserved:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                if sock.connect_ex(("127.0.0.1", port)) != 0:
+                    reserved.add(port)
+                    return port
+        port += 1
+    raise BootstrapError(f"Could not find a free local port starting at {preferred}.")
+
+
+def run_local_services(
+    root: Path,
+    svc_dirs: list[Path],
+    env: dict[str, str],
+    base_port: int,
+    offline: bool,
+) -> int:
+    """Launch one or more services/* Spring Boot apps directly on the host with deploy/secrets/."""
+    import threading
+
+    secrets_import = f"optional:configtree:{(root / 'deploy' / 'secrets').as_posix()}/"
+    secrets_arg = f"-Dspring-boot.run.arguments=--spring.config.import={secrets_import}"
+    base_args = (["-o"] if offline else []) + ["spring-boot:run", secrets_arg]
+    reserved: set[int] = set()
+
+    if len(svc_dirs) == 1:
+        svc_dir = svc_dirs[0]
+        port = next_free_port(base_port, reserved)
+        mgmt_port = next_free_port(port + 1, reserved)
+        svc_env = env.copy()
+        svc_env["SPRING_CONFIG_IMPORT"] = secrets_import
+        svc_env["SERVER_PORT"] = str(port)
+        svc_env["MANAGEMENT_SERVER_PORT"] = str(mgmt_port)
+        print(f"  Starting {svc_dir.name} on http://127.0.0.1:{port} (actuator: {mgmt_port})...")
+        run_cmd(mvnw_cmd(root, "-f", f"services/{svc_dir.name}/pom.xml", *base_args), cwd=root, env=svc_env)
+        return 0
+
+    procs: list[tuple[Path, subprocess.Popen[str]]] = []
+    threads: list[threading.Thread] = []
+    print("  Starting multiple local services (Ctrl+C to stop all):")
+    try:
+        for idx, svc_dir in enumerate(svc_dirs):
+            port = next_free_port(base_port + (idx * 10), reserved)
+            mgmt_port = next_free_port(port + 1, reserved)
+            svc_env = env.copy()
+            svc_env["SPRING_CONFIG_IMPORT"] = secrets_import
+            svc_env["SERVER_PORT"] = str(port)
+            svc_env["MANAGEMENT_SERVER_PORT"] = str(mgmt_port)
+            cmd = mvnw_cmd(root, "-f", f"services/{svc_dir.name}/pom.xml", *base_args)
+            print(f"    - {svc_dir.name} -> http://127.0.0.1:{port} (actuator: {mgmt_port})")
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(root),
+                env=svc_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            procs.append((svc_dir, proc))
+
+            def _pump(name: str, stream: object) -> None:
+                assert stream is not None
+                for line in stream:  # type: ignore[attr-defined]
+                    print(f"[{name}] {line}", end="")
+
+            t = threading.Thread(target=_pump, args=(svc_dir.name, proc.stdout), daemon=True)
+            t.start()
+            threads.append(t)
+
+        exit_code = 0
+        while procs:
+            for svc_dir, proc in list(procs):
+                rc = proc.poll()
+                if rc is not None:
+                    procs.remove((svc_dir, proc))
+                    if rc != 0:
+                        print(f"\nService '{svc_dir.name}' exited with code {rc}; stopping remaining services.")
+                        exit_code = rc
+                        raise KeyboardInterrupt
+            time.sleep(0.3)
+        return exit_code
+    except KeyboardInterrupt:
+        print("\nStopping local services...")
+        for _, proc in procs:
+            if proc.poll() is None:
+                proc.terminate()
+        for _, proc in procs:
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        return 0
+    finally:
+        for t in threads:
+            t.join(timeout=1)
+
+
+def handle_dev(root: Path, args: argparse.Namespace) -> int:
+    total_steps = 6
+    all_svcs = discover_maven_services(root)
+    raw_services = [*(args.services or []), *args.targets]
+    if raw_services:
+        target_dirs, unknown = resolve_requested_services(root, raw_services)
+        matched_compose = {compose_service_name(d) for d in target_dirs}
+        invalid = [u for u in unknown if u not in matched_compose]
+        if invalid:
+            available = ", ".join(d.name for d in all_svcs) or "none"
+            raise BootstrapError(f"Unknown app service(s): {', '.join(invalid)} (available: {available})")
+    else:
+        target_dirs = all_svcs
+
+    env = prepare_workspace(root, args, total_steps)
+
+    print_step(5, total_steps, "Exposing Postgres on 127.0.0.1:5432 and freeing host app ports")
+    require_docker_daemon()
+    compose_dev = compose_base_cmd(root, include_dev=True, include_sonar=False)
+    dev_infra = ["postgres", "db-init"] + (["valkey", "rabbitmq"] if args.all_dev_ports else [])
+    run_cmd([*compose_dev, "up", "-d", "--wait", *dev_infra], cwd=root, env=env)
+
+    stop_targets = ["edge", *(compose_service_name(d) for d in target_dirs)]
+    run_cmd([*compose_dev, "stop", *stop_targets], cwd=root, env=env)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        if sock.connect_ex(("127.0.0.1", 5432)) != 0:
+            raise BootstrapError("Postgres is running but 127.0.0.1:5432 is not reachable from the host.")
+    exposed = "Postgres 127.0.0.1:5432" + (" | Valkey 6379 | RabbitMQ 5672/15672" if args.all_dev_ports else "")
+    print(f"  OK  {exposed}")
+
+    secrets_import = f"optional:configtree:{(root / 'deploy' / 'secrets').as_posix()}/"
+    step_title = "IDE dev configuration ready" if args.ide_only else f"Starting local service(s): {', '.join(d.name for d in target_dirs) or 'none'}"
+    print_step(6, total_steps, step_title)
+    if args.ide_only or not target_dirs:
+        print("  IntelliJ / IDE Run Configuration:")
+        print(f"    Program arguments : --spring.config.import={secrets_import}")
+        print("    Datasource        : jdbc:postgresql://127.0.0.1:5432/pfos")
+        print(f"    JAVA_HOME         : {env['JAVA_HOME']}")
+        for svc_dir in target_dirs:
+            print(f"    Run {svc_dir.name:<18}: {mvnw_cmd(root, '-f', f'services/{svc_dir.name}/pom.xml', 'spring-boot:run', f'-Dspring-boot.run.arguments=--spring.config.import={secrets_import}')[0]} ...")
+        return 0
+
+    return run_local_services(root, target_dirs, env, base_port=args.port, offline=args.offline)
+
+
+def handle_up(root: Path, args: argparse.Namespace) -> int:
+    if args.check_only:
+        print_step(1, 1, f"Checking developer prerequisites ({os_name()})")
+        check_prerequisites(root, install_tools=args.install_tools)
+        env_present = (root / ".env").is_file()
+        secrets_present = (root / "deploy" / "secrets").is_dir()
+        print(f"  INFO .env present: {env_present}, deploy/secrets present: {secrets_present}")
+        print("\nPreflight passed.")
+        return 0
+
+    total_steps = 7 if args.no_start else 8
+    raw_services = [*(args.services or []), *args.targets]
+    maven_dirs, compose_targets = resolve_requested_services(root, raw_services) if raw_services else (discover_maven_services(root), [])
+
+    env = prepare_workspace(root, args, total_steps)
+    pfos_version = env.get("PFOS_VERSION", "0.1.0-dev")
+    edge_bind = env.get("EDGE_BIND", "127.0.0.1")
+    edge_port = env.get("EDGE_PORT", "8080")
 
     print_step(5, total_steps, "Building and verifying Maven modules")
     mvn_args = (["-o"] if args.offline else []) + (["package", "-DskipTests"] if args.skip_tests else ["verify"])
     if not args.skip_tests:
         common_args = (["-o"] if args.offline else []) + ["-f", "shared/finance-common/pom.xml", "verify"]
         run_cmd(mvnw_cmd(root, *common_args), cwd=root, env=env)
-    run_cmd(mvnw_cmd(root, *mvn_args), cwd=root, env=env)
+    if raw_services:
+        if maven_dirs:
+            modules_arg = ",".join(d.relative_to(root).as_posix() for d in maven_dirs)
+            run_cmd(mvnw_cmd(root, *mvn_args, "-pl", modules_arg, "-am"), cwd=root, env=env)
+        else:
+            print("  Skipped Maven app build (selected targets are infra-only).")
+    else:
+        run_cmd(mvnw_cmd(root, *mvn_args), cwd=root, env=env)
 
     print_step(6, total_steps, f"Building service Docker images (tag: {pfos_version})")
-    build_service_images(root, pfos_version, env)
+    if raw_services and not maven_dirs:
+        print("  Skipped Docker app image build (selected targets are infra-only).")
+    else:
+        only = {d.name for d in maven_dirs} if raw_services else None
+        build_service_images(root, pfos_version, env, only_services=only)
 
     print_step(7, total_steps, "Verifying port exposure policy")
     check_ports(root, edge_bind, edge_port, env)
 
     if not args.no_start:
-        include_sonar = not args.skip_sonar
+        include_sonar = not args.skip_sonar and (not raw_services or "sonarqube" in compose_targets)
         files = ["compose.yaml"]
         if args.dev_ports:
             files.append("compose.dev.yaml")
         if include_sonar and (root / COMPOSE_SONAR).is_file():
             files.append("compose.sonar.yaml")
-        print_step(8, total_steps, f"Starting all Compose containers ({' + '.join(files)})")
+        target_label = ", ".join(compose_targets) if compose_targets else "all containers"
+        print_step(8, total_steps, f"Starting Compose ({target_label} via {' + '.join(files)})")
         compose_base = compose_base_cmd(
             root, include_dev=args.dev_ports, include_sonar=include_sonar
         )
-        run_cmd([*compose_base, "up", "-d", "--wait"], cwd=root, env=env)
-        edge_status = wait_for_edge_health(edge_bind, edge_port)
-        print(f"  OK  {edge_status}")
+        run_cmd([*compose_base, "up", "-d", "--wait", *compose_targets], cwd=root, env=env)
+        if not compose_targets or "edge" in compose_targets:
+            edge_status = wait_for_edge_health(edge_bind, edge_port)
+            print(f"  OK  {edge_status}")
         run_cmd([*compose_base, "ps", "-a"], cwd=root, env=env)
 
     print("\nPFOS local environment is ready.")
-    print(f"  Edge URL   : http://{edge_bind}:{edge_port}/healthz")
-    if not args.no_start and not args.skip_sonar and (root / COMPOSE_SONAR).is_file():
+    if not compose_targets or "edge" in compose_targets:
+        print(f"  Edge URL   : http://{edge_bind}:{edge_port}/healthz")
+    app_names = ", ".join(compose_service_name(d) for d in maven_dirs) or "none"
+    print(f"  Services   : {app_names}")
+    if not args.no_start and not args.skip_sonar and (root / COMPOSE_SONAR).is_file() and (not compose_targets or "sonarqube" in compose_targets):
         print("  SonarQube  : http://127.0.0.1:9000 (run `./tools/sonar-local.sh` after creating token in .env.sonar)")
     print(f"  JAVA_HOME  : {env['JAVA_HOME']}")
     if args.dev_ports:
         print("  Dev Ports  : Postgres 127.0.0.1:5432 | Valkey 6379 | RabbitMQ 5672 / UI 15672")
-    print("  Lifecycle  : python3 tools/bootstrap.py [up | down | destroy --yes]")
+    print("  Lifecycle  : python3 tools/bootstrap.py [up | dev | down | destroy --yes]")
     return 0
 
 
@@ -943,23 +1163,26 @@ def parse_args() -> argparse.Namespace:
         "command",
         nargs="?",
         default="up",
-        choices=("up", "down", "destroy", "pass"),
-        help="Lifecycle command: 'up' (default: full setup + start all containers), 'down' (stop containers, keep volumes), 'destroy' (wipe containers, networks, and data volumes), or 'pass' (generate password into .env).",
+        choices=("up", "dev", "down", "destroy", "pass"),
+        help="Lifecycle command: 'up' (default: full setup + Docker stack), 'dev' (expose Postgres 5432 + run service(s) locally / prepare IDE), 'down' (stop containers, keep volumes), 'destroy' (wipe containers, networks, and data volumes), or 'pass' (generate password into .env).",
     )
-    parser.add_argument("target", nargs="?", help="[pass] Action (e.g. 'generate').")
-    parser.add_argument("key", nargs="?", help='[pass] Variable name to add/update in .env (e.g. "SONAR_PASSWORD").')
+    parser.add_argument("targets", nargs="*", help="[up/dev] Optional service names (e.g. identity or identity-service); [pass] 'generate' and ENV_KEY.")
+    parser.add_argument("--services", nargs="+", help="[up/dev] Specific service(s) to build and start (e.g. --services identity).")
+    parser.add_argument("--ide-only", action="store_true", help="[dev] Start Postgres on 127.0.0.1:5432, stop conflicting Docker edge/app containers, and print IDE Run args without starting Maven.")
+    parser.add_argument("--all-dev-ports", action="store_true", help="[dev] Also start Valkey (6379) and RabbitMQ (5672/15672) on localhost.")
+    parser.add_argument("--port", type=int, default=8080, help="[dev] Base server port for local service launch (default: 8080).")
     parser.add_argument("--length", type=int, default=24, help="[pass] Length of generated password (default: 24).")
     parser.add_argument("--check-only", action="store_true", help="[up] Run prerequisite checks only without building or starting Docker.")
-    parser.add_argument("--install-tools", action="store_true", help="[up] Explicitly enable missing tool installation (enabled by default for `up`).")
-    parser.add_argument("--no-install", action="store_true", help="[up] Do not auto-install missing system tools; check and fail if absent.")
-    parser.add_argument("--skip-hooks", action="store_true", help="[up] Skip installing the pre-commit git hook.")
-    parser.add_argument("--verify-hooks", action="store_true", help="[up] Run `pre-commit run --all-files` after installing the hook.")
+    parser.add_argument("--install-tools", action="store_true", help="[up/dev] Explicitly enable missing tool installation (enabled by default).")
+    parser.add_argument("--no-install", action="store_true", help="[up/dev] Do not auto-install missing system tools; check and fail if absent.")
+    parser.add_argument("--skip-hooks", action="store_true", help="[up/dev] Skip installing the pre-commit git hook.")
+    parser.add_argument("--verify-hooks", action="store_true", help="[up/dev] Run `pre-commit run --all-files` after installing the hook.")
     parser.add_argument("--skip-tests", action="store_true", help="[up] Package with `-DskipTests` instead of running `mvnw verify`.")
-    parser.add_argument("--offline", action="store_true", help="[up] Pass `-o` to Maven Wrapper (for environments with ~/.m2 already populated).")
+    parser.add_argument("--offline", action="store_true", help="[up/dev] Pass `-o` to Maven Wrapper (for environments with ~/.m2 already populated).")
     parser.add_argument("--no-start", action="store_true", help="[up] Build artifacts and images without starting Docker containers.")
     parser.add_argument("--dev-ports", action="store_true", help="[up] Layer deploy/compose/compose.dev.yaml to expose Postgres/Valkey/RabbitMQ on 127.0.0.1 for local IDE runs.")
     parser.add_argument("--skip-sonar", action="store_true", help="[up] Skip starting local SonarQube from deploy/compose/compose.sonar.yaml.")
-    parser.add_argument("--ci", action="store_true", help="[up] Forward `--ci` to tools/setup.sh (suppress host laptop warnings).")
+    parser.add_argument("--ci", action="store_true", help="[up/dev] Forward `--ci` to tools/setup.sh (suppress host laptop warnings).")
     parser.add_argument("--yes", action="store_true", help="[destroy] Skip interactive confirmation prompt before deleting data volumes.")
     parser.add_argument("--purge-secrets", action="store_true", help="[destroy] Also delete generated deploy/secrets/ and .env.")
     return parser.parse_args()
@@ -980,7 +1203,9 @@ def main() -> int:
 
     try:
         if args.command == "pass":
-            return handle_pass(root, args.target, args.key, args.length)
+            return handle_pass(root, args.targets, args.length)
+        if args.command == "dev":
+            return handle_dev(root, args)
         if args.command == "down":
             return handle_down(root)
         if args.command == "destroy":

@@ -31,5 +31,6 @@ work/**/code-draft/
 .tmp/
 .temp/
 docs/
+work/
 graphify-out/
 
