@@ -8,7 +8,7 @@ Utilities for setting up a local PFOS environment, installing shared artifacts, 
 
 | Script | Purpose | When to Run | How to Run |
 |---|---|---|---|
-| `tools/bootstrap.py` | **One-click full local setup & Compose lifecycle** (`up`, `down`, `destroy` across macOS, Linux, Windows) | First-time onboarding, starting/stopping all Compose containers, or resetting the local stack | `python3 tools/bootstrap.py [up \| down \| destroy --yes]` |
+| `tools/bootstrap.py` | **One-click full local setup & Compose lifecycle** (`up`, `dev`, `down`, `destroy`, `pass` across macOS, Linux, Windows) | First-time onboarding, starting all/specific Compose services, running/IDE-prepping host Spring Boot services, or resetting the local stack | `python3 tools/bootstrap.py [up \| dev \| down \| destroy --yes]` |
 | `tools/setup.sh` | Generate `deploy/secrets/`, `rabbitmq-definitions.json`, and `.env` | Automatically via `bootstrap.py` or `make setup`; re-run after new secrets are added | `./tools/setup.sh` (`--ci` in CI runners) or `make setup` |
 | `tools/install-common.sh` | Install pinned released `finance-common` tag into `~/.m2` | Before building/testing services, or via `make test` / `make build` | `./tools/install-common.sh [version]` |
 | `tools/docker/build-images.sh` | Build Docker images for every `services/*` JAR | After `mvnw package` when testing or starting containers (`make build`) | `./tools/docker/build-images.sh [tag]` |
@@ -38,7 +38,14 @@ Utilities for setting up a local PFOS environment, installing shared artifacts, 
   ```bash
   # Setup + test + build images + start ALL containers (default command: up)
   python3 tools/bootstrap.py
+  python3 tools/bootstrap.py up --services identity     # Build & start only specific service(s) + dependencies
   python3 tools/bootstrap.py up --dev-ports    # Also bind 5432/6379/5672/15672 on 127.0.0.1 for IDE debugging
+
+  # Local host / IntelliJ dev mode (exposes Postgres 127.0.0.1:5432, stops Docker edge/app to free 8080, runs with ./deploy/secrets/)
+  python3 tools/bootstrap.py dev               # Run every discovered services/* app locally via spring-boot:run
+  python3 tools/bootstrap.py dev identity      # Run only identity-service locally
+  python3 tools/bootstrap.py dev --ide-only    # Prepare Postgres (5432) + ~/.m2 common + print IntelliJ Run args
+  python3 tools/bootstrap.py dev --all-dev-ports  # Also expose Valkey (6379) and RabbitMQ (5672/15672) on localhost
 
   # Stop & remove containers and networks (keeps DB/Valkey/RabbitMQ volumes & secrets)
   python3 tools/bootstrap.py down

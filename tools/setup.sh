@@ -80,27 +80,39 @@ RABBIT_SECRETS=(
   rabbitmq_ops_admin_password
 )
 
+IDENTITY_URLSAFE_SECRETS=(
+  identity_gateway_client_secret
+  identity_pii_pepper
+)
+
 CREATED=()
 EXISTING=()
 RABBIT_REGEN_NEEDED=false
 
 generate_secret_if_missing() {
   local name="$1"
+  local encoding="${2:-urlsafe}"
   local path="$SECRETS_DIR/$name"
   if [ -f "$path" ]; then
     chmod "$SECRET_MODE" "$path"
     EXISTING+=("$name")
     return 1
   fi
-  python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode("ascii"), end="")' > "$path"
+  if [ "$encoding" = "base64" ]; then
+    python3 -c 'import base64, os; print(base64.b64encode(os.urandom(32)).decode("ascii"), end="")' > "$path"
+  else
+    python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode("ascii"), end="")' > "$path"
+  fi
   chmod "$SECRET_MODE" "$path"
   CREATED+=("$name")
   return 0
 }
 
-for s in "${PG_SECRETS[@]}" valkey_password; do
+for s in "${PG_SECRETS[@]}" valkey_password "${IDENTITY_URLSAFE_SECRETS[@]}"; do
   generate_secret_if_missing "$s" || true
 done
+
+generate_secret_if_missing "identity_kek" "base64" || true
 
 for s in "${RABBIT_SECRETS[@]}"; do
   if generate_secret_if_missing "$s"; then

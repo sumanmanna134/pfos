@@ -40,9 +40,11 @@ management:
         include: health,prometheus
 
 pfos:
+  identity:
+    pii-pepper: ${identity_pii_pepper:}
   security:
     # shortcut: lazy placeholder for PfosSecurityAutoConfiguration until PPO-9 (A-05) adds JWKS
     jwks-uri: http://127.0.0.1:${server.port:8080}/internal/.well-known/jwks.json
   idempotency:
-    # shortcut: enabled in A-03/A-07 once identity tables/idempotency_record schema lands
+    # shortcut: enabled in B-03/A-07 once idempotency_record schema lands for @Idempotent endpoints
     cleanup-enabled: false

@@ -1,11 +1,13 @@
 package com.pfos.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pfos.common.test.FinanceArchRules;
 import com.pfos.common.test.PostgresFixture;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.sql.Statement;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -83,5 +85,42 @@ class IdentityServiceApplicationIT {
     @Test
     void identityModuleSatisfiesFinanceArchRules() {
         FinanceArchRules.checkAll("com.pfos.identity");
+    }
+
+    @Test
+    void identityRuntimeRoleAllowsDmlButDeniesDdlAndTruncate() throws Exception {
+        String jdbcUrl = PostgresFixture.instance().getJdbcUrl() + "&currentSchema=identity";
+        try (Connection migrator = DriverManager.getConnection(jdbcUrl, "identity_migrator", MIG_PASS);
+             Statement st = migrator.createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS identity.role_check_probe (id INTEGER PRIMARY KEY)");
+        }
+
+        try (Connection svc = DriverManager.getConnection(jdbcUrl, "identity_svc", APP_PASS);
+             Statement st = svc.createStatement()) {
+            st.execute("INSERT INTO identity.role_check_probe (id) VALUES (1)");
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM identity.role_check_probe", Integer.class))
+                    .isEqualTo(1);
+
+            assertThatThrownBy(() -> st.execute("CREATE TABLE identity.t (id INTEGER)"))
+                    .isInstanceOf(SQLException.class)
+                    .satisfies(ex -> {
+                        SQLException sqlEx = (SQLException) ex;
+                        assertThat(sqlEx.getSQLState()).isEqualTo("42501");
+                        assertThat(sqlEx.getMessage()).containsAnyOf("permission denied", "must be owner");
+                    });
+
+            assertThatThrownBy(() -> st.execute("TRUNCATE identity.role_check_probe"))
+                    .isInstanceOf(SQLException.class)
+                    .satisfies(ex -> {
+                        SQLException sqlEx = (SQLException) ex;
+                        assertThat(sqlEx.getSQLState()).isEqualTo("42501");
+                        assertThat(sqlEx.getMessage()).containsAnyOf("permission denied", "must be owner");
+                    });
+        } finally {
+            try (Connection migrator = DriverManager.getConnection(jdbcUrl, "identity_migrator", MIG_PASS);
+                 Statement st = migrator.createStatement()) {
+                st.execute("DROP TABLE IF EXISTS identity.role_check_probe");
+            }
+        }
     }
 }

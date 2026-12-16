@@ -59,6 +59,12 @@ secrets:
     file: ../secrets/pg_backup_svc_password
   valkey_password:
     file: ../secrets/valkey_password
+  identity_gateway_client_secret:
+    file: ../secrets/identity_gateway_client_secret
+  identity_kek:
+    file: ../secrets/identity_kek
+  identity_pii_pepper:
+    file: ../secrets/identity_pii_pepper
 
 x-pfos-hardening: &pfos-hardening
   security_opt:
@@ -250,3 +256,6 @@ services:
     secrets:
       - pg_identity_svc_password
       - pg_identity_migrator_password
+      - identity_gateway_client_secret
+      - identity_kek
+      - identity_pii_pepper
