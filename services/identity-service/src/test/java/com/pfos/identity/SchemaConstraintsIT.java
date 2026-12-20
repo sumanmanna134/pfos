@@ -8,6 +8,7 @@ import com.pfos.identity.security.SecurityEventCommand;
 import com.pfos.identity.security.SecurityEventRecorder;
 import com.pfos.identity.security.SecurityEventResult;
 import com.pfos.identity.security.SecurityEventType;
+import com.pfos.identity.support.IdentityTestSecrets;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,11 +27,8 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
 
-@SpringBootTest(webEnvironment =  SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 public class SchemaConstraintsIT {
-    private static final String APP_PASS = "svc_test_pw";
-    private static final String MIG_PASS = "mig_test_pw";
-    private static final String TEST_PEPPER = "dGVzdC1wZXBwZXItMzItYnl0ZXMtZm9yLXBwby03LXZhbGlkYXRpb24";
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -46,41 +44,7 @@ public class SchemaConstraintsIT {
 
     @DynamicPropertySource
     static void configureDataSource(DynamicPropertyRegistry registry) throws Exception {
-        var pg = PostgresFixture.instance();
-        try (Connection conn = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
-
-             Statement st = conn.createStatement()) {
-            st.execute("""
-
-                DO $$
-                    BEGIN
-                        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity_migrator') THEN
-                            CREATE ROLE identity_migrator LOGIN NOINHERIT PASSWORD '%s';
-                        END IF;
-                        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity_svc') THEN
-                            CREATE ROLE identity_svc LOGIN PASSWORD '%s';
-                        END IF;
-                    END
-                    $$;
-                    CREATE SCHEMA IF NOT EXISTS identity AUTHORIZATION identity_migrator;
-                    GRANT USAGE ON SCHEMA identity TO identity_svc;
-                    ALTER DEFAULT PRIVILEGES FOR ROLE identity_migrator IN SCHEMA identity
-                        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO identity_svc;
-                    ALTER DEFAULT PRIVILEGES FOR ROLE identity_migrator IN SCHEMA identity
-                        GRANT USAGE, SELECT ON SEQUENCES TO identity_svc;
-                    """.formatted(MIG_PASS, APP_PASS));
-
-        }
-        String jdbcUrl = pg.getJdbcUrl() + "&currentSchema=identity";
-        registry.add("spring.datasource.url", () -> jdbcUrl);
-        registry.add("spring.datasource.username", () -> "identity_svc");
-        registry.add("spring.datasource.password", () -> APP_PASS);
-        registry.add("spring.flyway.url", () -> jdbcUrl);
-        registry.add("spring.flyway.user", () -> "identity_migrator");
-        registry.add("spring.flyway.password", () -> MIG_PASS);
-        registry.add("pfos.identity.pii-pepper", () -> TEST_PEPPER);
-        registry.add("management.server.port", () -> "0");
-
+        IdentityTestSecrets.registerDatasourceAndSecrets(registry);
     }
 
     @Test
@@ -108,7 +72,7 @@ public class SchemaConstraintsIT {
 
         String jdbcUrl = PostgresFixture.instance().getJdbcUrl()+"&currentSchema=identity";
         Flyway flyway = Flyway.configure()
-            .dataSource(jdbcUrl, "identity_migrator", MIG_PASS)
+            .dataSource(jdbcUrl, "identity_migrator", IdentityTestSecrets.MIG_PASS)
             .schemas("identity")
             .defaultSchema("identity")
             .locations("classpath:db/migration")

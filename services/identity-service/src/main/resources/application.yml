@@ -49,3 +49,7 @@ pfos:
   idempotency:
     # shortcut: enabled in B-03/A-07 once idempotency_record schema lands for @Idempotent endpoints
     cleanup-enabled: false
+
+logging:
+  level:
+    org.springframework.security: INFO # never DEBUG: may print request headers

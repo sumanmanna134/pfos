@@ -12,7 +12,6 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.sql.Types;
-import java.util.Base64;
 
 
 // This class is an audit logger for security-sensitive actions (logins, password resets, failed MFA checks, token revocations)
@@ -25,20 +24,19 @@ public class SecurityEventRecorder {
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """;
     private final JdbcTemplate jdbcTemplate;
-    private final IdentitySecurityProperties properties;
+    private final byte[] pepperBytes;
 
 
     public SecurityEventRecorder(JdbcTemplate jdbcTemplate, IdentitySecurityProperties properties) {
         this.jdbcTemplate = jdbcTemplate;
-        this.properties = properties;
+        this.pepperBytes = properties.requirePiiPepperBytes();
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public String record(SecurityEventCommand command){
         String eventId = PrefixedUlid.generate("evt");
-        byte[] pepper =decodePepper(properties.requirePiiPepper());
-        byte[] ipHash =hmacOrNull(pepper, command.clientIp());
-        byte[] userAgentHash = hmacOrNull(pepper, command.userAgent());
+        byte[] ipHash = hmacOrNull(pepperBytes, command.clientIp());
+        byte[] userAgentHash = hmacOrNull(pepperBytes, command.userAgent());
         jdbcTemplate.update(
             INSERT_SQL,
             new SqlParameterValue(Types.VARCHAR, eventId),
@@ -52,16 +50,6 @@ public class SecurityEventRecorder {
         );
         return eventId;
 
-    }
-
-    private static byte[] decodePepper(String rawPepper){
-        try{
-            return Base64.getUrlDecoder().decode(rawPepper.trim());
-
-        }catch (IllegalArgumentException ex){
-            // this the fallback to UTF-8 bytes if non base64 test pepper is supplied
-            return rawPepper.trim().getBytes(StandardCharsets.UTF_8);
-        }
     }
 
     private static byte[] hmacOrNull(byte[] keyBytes, String value){
