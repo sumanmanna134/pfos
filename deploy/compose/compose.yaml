@@ -138,7 +138,7 @@ services:
 
   db-init:
     <<: *pfos-hardening
-    image: flyway/flyway:13-alpine@sha256:ef32883316f12dcda481a649e526798a619f976a6d9447164776936d9b597107
+    image: flyway/flyway:13-alpine@sha256:9819eac7cd76af67bbd9342fc52cedc88d007f4e44f9a15eee7101ca4deb5475
     profiles: ["core"]
     restart: "no"
     mem_limit: ${DB_INIT_MEM_LIMIT:-256m}
