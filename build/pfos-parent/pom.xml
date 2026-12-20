@@ -28,7 +28,7 @@
         <finance-common.release.version>1.0.0</finance-common.release.version>
 
         <spring-cloud.version>2026.0.0</spring-cloud.version>
-        <springdoc.version>3.2.1</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <archunit.version>1.5.1</archunit.version>
         <jqwik.version>1.10.2</jqwik.version>
         <versions-maven-plugin.version>2.26.0</versions-maven-plugin.version>
