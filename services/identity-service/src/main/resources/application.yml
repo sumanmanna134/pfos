@@ -42,6 +42,7 @@ management:
 pfos:
   identity:
     pii-pepper: ${identity_pii_pepper:}
+    gateway-client-secret: ${identity_gateway_client_secret:}
   security:
     # shortcut: lazy placeholder for PfosSecurityAutoConfiguration until PPO-9 (A-05) adds JWKS
     jwks-uri: http://127.0.0.1:${server.port:8080}/internal/.well-known/jwks.json
