@@ -3,7 +3,7 @@
 #    or: docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.sonar.yaml up -d --wait
 services:
   sonarqube:
-    image: sonarqube:community@sha256:94ee8e7807f7eabc591eb00000a71d6d4e13327e631a3af0cd9b8abe2d3d6be6
+    image: sonarqube:community@sha256:823d10b1fb7b1524c9abd339f13caefbe52a5d1e26f5b3d436099b0aa7e941dc
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
