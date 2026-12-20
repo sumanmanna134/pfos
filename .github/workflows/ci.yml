@@ -342,6 +342,8 @@ jobs:
           assert m["version"] == "v1" and m["correlationId"] == "ci-smoke-123", m
           assert m["requestId"] and m["timestamp"], m
           '
+          internal_status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/internal/v1/auth-probe)
+          test "$internal_status" = "404"
 
       - name: Verify non-root uid 10001 can read mounted secret (TEST-CMP-014)
         run: |

@@ -41,6 +41,18 @@ All local secrets are generated idempotently into `deploy/secrets/` (`chmod 700`
 
 ---
 
+## Internal API Authentication (Contract for AUTH-002)
+
+- The API Gateway must send preemptive `Authorization: Basic base64("gateway:" + secret)` on every `/internal/**` request (except `GET /internal/.well-known/jwks.json`, which is `permitAll` on the internal `app` network).
+- `identity_gateway_client_secret` is mounted via `/run/secrets/identity_gateway_client_secret` into **both** `gateway` and `identity`.
+- The Gateway must **never** forward any client-supplied `Authorization` header to `/internal/**`, and must **never** route `/internal/**` from outside (`edge` returns `404`).
+- Error contract (reuses `finance-common` error codes; no new error codes):
+  - Missing credentials, wrong username, or wrong secret on `/internal/**` -> `401 AUTH_TOKEN_INVALID`
+  - Any JWT principal (`Authorization: Bearer <jwt>`) sent to `/internal/**` -> `403 ACCESS_DENIED` (`401 AUTH_TOKEN_EXPIRED` if expired)
+- Fail-fast startup: `identity-service` refuses to start if `identity_gateway_client_secret` is missing, blank, or shorter than 32 characters (or if `identity_pii_pepper` is not base64url of at least 32 bytes).
+
+---
+
 ## Build, Test & Run Commands
 
 ```bash
