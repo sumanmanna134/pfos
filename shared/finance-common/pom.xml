@@ -30,7 +30,7 @@
 
     <properties>
         <ulid-creator.version>5.2.4</ulid-creator.version>
-        <rest-assured.version>7.0.0</rest-assured.version>
+        <rest-assured.version>7.0.1</rest-assured.version>
     </properties>
 
     <dependencyManagement>
